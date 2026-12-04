@@ -4,11 +4,11 @@ This is a maintainer reference. For installation and normal use, start with [Get
 
 ## Platforms and prerequisites
 
-| Platform | Release runner | Packages | In-app update |
-| --- | --- | --- | --- |
-| macOS, Apple Silicon | `macos-26` arm64 | Signed/notarized DMG + ZIP | ZIP through Squirrel.Mac |
-| Windows, x64 | `windows-2025` | Unsigned per-user NSIS installer | NSIS |
-| Linux, x64 | `ubuntu-24.04` | AppImage + `.deb` | AppImage replacement; `.deb` through dpkg/apt, with elevation if needed |
+| Platform             | Release runner   | Packages                         | In-app update                                                           |
+| -------------------- | ---------------- | -------------------------------- | ----------------------------------------------------------------------- |
+| macOS, Apple Silicon | `macos-26` arm64 | Signed/notarized DMG + ZIP       | ZIP through Squirrel.Mac                                                |
+| Windows, x64         | `windows-2025`   | Unsigned per-user NSIS installer | NSIS                                                                    |
+| Linux, x64           | `ubuntu-24.04`   | AppImage + `.deb`                | AppImage replacement; `.deb` through dpkg/apt, with elevation if needed |
 
 Windows may show SmartScreen/unknown-publisher warnings. AppImage is the primary Linux download; `.deb` updates may require an administrator password. Both use the same download/restart banner. Targets/signing are defined in [`electron-builder.yml`](../electron-builder.yml); CI/release uses **Node 26**.
 
@@ -64,14 +64,14 @@ npx electron-builder --linux --x64 --publish never # Linux
 
 The draft must contain **exactly 11 uploaded, nonempty assets**:
 
-| Assets | Purpose |
-| --- | --- |
-| `LearnHarness-<v>-arm64.dmg` + `.blockmap` | macOS installer |
-| `LearnHarness-<v>-arm64-mac.zip` + `.blockmap` | macOS updater |
-| `LearnHarness-<v>-x64-setup.exe` + `.blockmap` | Windows installer/updater |
-| `LearnHarness-<v>-x86_64.AppImage` | Linux AppImage |
-| `LearnHarness-<v>-amd64.deb` | Debian package |
-| `latest-mac.yml`, `latest.yml`, `latest-linux.yml` | Updater feeds |
+| Assets                                             | Purpose                   |
+| -------------------------------------------------- | ------------------------- |
+| `LearnHarness-<v>-arm64.dmg` + `.blockmap`         | macOS installer           |
+| `LearnHarness-<v>-arm64-mac.zip` + `.blockmap`     | macOS updater             |
+| `LearnHarness-<v>-x64-setup.exe` + `.blockmap`     | Windows installer/updater |
+| `LearnHarness-<v>-x86_64.AppImage`                 | Linux AppImage            |
+| `LearnHarness-<v>-amd64.deb`                       | Debian package            |
+| `latest-mac.yml`, `latest.yml`, `latest-linux.yml` | Updater feeds             |
 
 Feed versions, exact referenced asset sets, bare filenames, sizes, and legacy path/hash fields must agree; macOS's ZIP must be first. Missing/stale extra assets, path traversal/URLs, or builder naming drift fail validation. The validator does not download/hash every installer; it checks draft metadata and downloaded feeds.
 
@@ -81,13 +81,13 @@ The verification job needs `contents: write` to list private drafts but performs
 
 Repository Actions secrets:
 
-| Secret | Purpose |
-| --- | --- |
-| `MAC_CSC_LINK` | Base64 Developer ID Application `.p12`, including private key |
-| `MAC_CSC_KEY_PASSWORD` | `.p12` password |
-| `APPLE_ID` | Notarization Apple ID |
-| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password |
-| `APPLE_TEAM_ID` | Apple developer team ID |
+| Secret                        | Purpose                                                       |
+| ----------------------------- | ------------------------------------------------------------- |
+| `MAC_CSC_LINK`                | Base64 Developer ID Application `.p12`, including private key |
+| `MAC_CSC_KEY_PASSWORD`        | `.p12` password                                               |
+| `APPLE_ID`                    | Notarization Apple ID                                         |
+| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password                                         |
+| `APPLE_TEAM_ID`               | Apple developer team ID                                       |
 
 The workflow maps the certificate to `CSC_LINK`/`CSC_KEY_PASSWORD`; signing credentials reach packaging only, not the Next build. The built-in `GITHUB_TOKEN` supplies scoped `GH_TOKEN`; no separate release token is needed. Never commit keys, certificates, passwords, or environment-secret files.
 
@@ -105,7 +105,9 @@ Shell, native-module, packaging/updater, or Electron changes warrant focused pla
 
 Packaged apps check at startup and every 24 hours by default, download automatically, and install on quit or Restart. **Settings → General** provides release notes, manual checks, status, and Automatic updates. Disabling automatic checks does not cancel downloads/staged installs; manual checks still download updates. Dev builds disable the updater. Errors go to `userData/logs/main.log`; `LH_UPDATE_FEED` is a test-only generic-feed override.
 
-Sources: [`electron/main.cjs`](../electron/main.cjs), [`preload.cjs`](../electron/preload.cjs), [`update-settings.tsx`](../components/settings/update-settings.tsx).
+On Linux AppImage installs, the updater can replace a versioned filename with the new version's filename. When that happens, the old process tries to keep existing menu launchers working by replacing exact, direct references to the old executable in `Exec` and `TryExec` of regular top-level `.desktop` files in `$XDG_DATA_HOME/applications` (or `~/.local/share/applications` if unset or relative). It preserves arguments, unrelated lines and file permissions, skips symlinks and unsupported escaped or wrapped commands, and uses a same-directory temporary file plus atomic rename. Entries it cannot safely update are left alone. It does not change icons, flags, system entries or create launchers. This only prevents stale paths on future updates from a version containing the handler; it cannot repair launchers already broken or the update into the first version containing this fix. The approach was also proposed by [Owen000 in #511](https://github.com/amosblomqvist/learnharness/pull/511).
+
+Sources: [`electron/main.cjs`](../electron/main.cjs), [`desktop-entry.cjs`](../electron/desktop-entry.cjs), [`preload.cjs`](../electron/preload.cjs), [`update-settings.tsx`](../components/settings/update-settings.tsx).
 
 After stable publication, [`notify-website.yml`](../.github/workflows/notify-website.yml) dispatches the tag to the website using `WEBSITE_DISPATCH_TOKEN`. Drafts/prereleases do not trigger it. HTTP 204 means the website update was queued, not deployed or publicly verified.
 

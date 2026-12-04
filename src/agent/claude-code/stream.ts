@@ -25,7 +25,7 @@ import type { AnthropicEffort } from "@earendil-works/pi-ai/api/anthropic-messag
 import { parseStreamingJson, parseToolCallArguments } from "@earendil-works/pi-ai/utils/json-parse";
 
 import { externalCliEnv } from "../../core/auth-env.ts";
-import type { LhMessage } from "../../core/native-messages.ts";
+import { SEND_TO_USER_TOOL, type LhMessage } from "../../core/native-messages.ts";
 import { offerWorkerContinuation } from "../worker-request-admission.ts";
 import { ClaudeLaunchError, createClaudeLauncher } from "./launch.ts";
 import { parseCliLine, type CliBlock, type CliEvent, type CliStopDetails, type CliUsage } from "./cli-events.ts";
@@ -33,6 +33,7 @@ import { ClaudeCodeError } from "./constants.ts";
 import { ContextWindowProbe } from "./context-window.ts";
 import { addLiveProcess, getLiveProcess, removeLiveProcess, type LiveProcess } from "./live-processes.ts";
 import { configurationForReuse, conversationForReuse } from "./reuse-context.ts";
+import { markRejectedSendToUser } from "./rejected-output.ts";
 import { BRIDGE_SERVER_NAME, createToolBridge, toolNameFromMcp, type PendingToolCall, type ToolBridge } from "./tool-bridge.ts";
 import { toClaudeInput, toStreamJsonLine } from "./transcript.ts";
 
@@ -159,7 +160,14 @@ class ClaudeTurn {
 	private readonly toolBlocks = new Map<number, ToolCall>();
 	private readonly intents: ToolCall[] = [];
 	/** Where the current CLI message began, so an abandoned attempt can be rolled back. */
-	private messageStart: { content: number; intents: number; stopReason: StopReason } = { content: 0, intents: 0, stopReason: "pending" };
+	private messageStart: { content: number; intents: number; stopReason: StopReason; rejectedSendToUser: boolean } = {
+		content: 0,
+		intents: 0,
+		stopReason: "pending",
+		rejectedSendToUser: false,
+	};
+	/** Lost learner-facing output in this Pi response, including bare-only CLI retries. */
+	private rejectedSendToUser = false;
 	private refusalDetails: CliStopDetails | undefined;
 	private messageOpen = false;
 	private assistantRefused = false;
@@ -183,7 +191,10 @@ class ClaudeTurn {
 
 		// An explicit assistant refusal is terminal. Allow the current stream's final
 		// usage and block closures to arrive, but never advance to another message.
-		if (this.assistantRefused && (event.type === "messageStart" || event.type === "messageAbandoned" || event.type === "resultError" || event.type === "resultSuccess")) {
+		if (
+			this.assistantRefused &&
+			(event.type === "messageStart" || event.type === "messageAbandoned" || event.type === "resultError" || event.type === "resultSuccess")
+		) {
 			this.finish();
 			return;
 		}
@@ -194,7 +205,12 @@ class ClaudeTurn {
 				this.skippedBareCall = false;
 				this.awaitingRetry = false;
 				this.refusalDetails = undefined;
-				this.messageStart = { content: this.output.content.length, intents: this.intents.length, stopReason: this.output.stopReason };
+				this.messageStart = {
+					content: this.output.content.length,
+					intents: this.intents.length,
+					stopReason: this.output.stopReason,
+					rejectedSendToUser: this.rejectedSendToUser,
+				};
 				this.updateUsage(event.usage);
 				this.start();
 				return;
@@ -286,11 +302,17 @@ class ClaudeTurn {
 		}
 	}
 
-	get waitingForAdmission(): boolean { return !this.finished && this.output.stopReason === "toolUse"; }
+	get waitingForAdmission(): boolean {
+		return !this.finished && this.output.stopReason === "toolUse";
+	}
 
-	getIntents(): ToolCall[] { return this.intents; }
+	getIntents(): ToolCall[] {
+		return this.intents;
+	}
 
-	getMessage(): AssistantMessage { return this.output; }
+	getMessage(): AssistantMessage {
+		return this.output;
+	}
 
 	setContextWindow(tokens: number | undefined): void {
 		if (!this.finished && tokens !== undefined) this.output.cliContextWindow = tokens;
@@ -305,6 +327,7 @@ class ClaudeTurn {
 			this.stream.push({ type: "toolcall_end", contentIndex, toolCall: call, partial: this.output });
 		}
 		this.output.stopReason = "toolUse";
+		if (this.rejectedSendToUser) markRejectedSendToUser(this.output);
 		this.finish();
 	}
 
@@ -324,6 +347,7 @@ class ClaudeTurn {
 		this.output.content.splice(this.messageStart.content);
 		this.intents.splice(this.messageStart.intents);
 		this.output.stopReason = this.messageStart.stopReason;
+		this.rejectedSendToUser = this.messageStart.rejectedSendToUser;
 		delete this.output.errorMessage;
 		this.refusalDetails = undefined;
 		this.contentIndexes.clear();
@@ -370,6 +394,7 @@ class ClaudeTurn {
 					// tool, answers it with an error result and the model retries under the MCP name.
 					if (this.harnessToolNames.has(block.name)) {
 						this.skippedBareCall = true;
+						if (block.name === SEND_TO_USER_TOOL) this.rejectedSendToUser = true;
 						return;
 					}
 					this.fail("claude CLI emitted an unsupported native tool call", "error");
@@ -476,7 +501,10 @@ async function createTurnFiles(systemPrompt: string, mcpConfig: string): Promise
 		await writeFile(mcpConfigFile, mcpConfig, { mode: PRIVATE_FILE_MODE });
 		return { cwd, privateDir, systemPromptFile, mcpConfigFile };
 	} catch (error) {
-		await Promise.all([rm(cwd, { recursive: true, force: true }), ...(privateDir ? [rm(privateDir, { recursive: true, force: true })] : [])]);
+		await Promise.all([
+			rm(cwd, { recursive: true, force: true }),
+			...(privateDir ? [rm(privateDir, { recursive: true, force: true })] : []),
+		]);
 		throw error;
 	}
 }
@@ -524,30 +552,51 @@ class ClaudeProcess implements LiveProcess {
 			this.handleClose(START_FAILED_MESSAGE);
 		});
 		this.child.stderr.setEncoding("utf8");
-		this.child.stderr.on("data", (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-65_536); });
+		this.child.stderr.on("data", (chunk: string) => {
+			this.stderr = (this.stderr + chunk).slice(-65_536);
+		});
 		this.child.stdin.on("error", (error) => console.error("claude CLI stdin closed early:", error));
 		this.contextProbe = new ContextWindowProbe(
 			(line) => this.child.stdin.write(`${line}\n`),
-			() => { if (!this.stopping) this.child.stdin.write(`${stdinLine}\n`); },
-			(tokens) => { this.contextWindow = tokens; this.turn.setContextWindow(tokens); },
+			() => {
+				if (!this.stopping) this.child.stdin.write(`${stdinLine}\n`);
+			},
+			(tokens) => {
+				this.contextWindow = tokens;
+				this.turn.setContextWindow(tokens);
+			},
 		);
 		createInterface({ input: this.child.stdout }).on("line", (line) => {
-			try { this.handleLine(line); }
-			catch { this.fail("claude CLI emitted malformed stream output"); }
+			try {
+				this.handleLine(line);
+			} catch {
+				this.fail("claude CLI emitted malformed stream output");
+			}
 		});
 		this.setSignal(signal);
 		if (!this.stopping) this.contextProbe.start();
 	}
 
-	canContinue(owner: symbol, sessionId: string | undefined, configuration: unknown, messages: Message[], results: ToolResultMessage[]): boolean {
+	canContinue(
+		owner: symbol,
+		sessionId: string | undefined,
+		configuration: unknown,
+		messages: Message[],
+		results: ToolResultMessage[],
+	): boolean {
 		const conversation = conversationForReuse(messages);
-		return !this.stopping && owner === this.owner && !!sessionId && sessionId === this.sessionId
-			&& isDeepStrictEqual(configuration, this.configuration)
-			&& isDeepStrictEqual(conversation.slice(0, this.conversation.length), this.conversation)
-			&& conversation.length === this.conversation.length + this.admitted.length
-			&& results.length === this.admitted.length
-			&& new Set(results.map((result) => result.toolCallId)).size === results.length
-			&& this.admitted.every((call) => results.some((result) => result.toolCallId === call.id && result.toolName === call.name));
+		return (
+			!this.stopping &&
+			owner === this.owner &&
+			!!sessionId &&
+			sessionId === this.sessionId &&
+			isDeepStrictEqual(configuration, this.configuration) &&
+			isDeepStrictEqual(conversation.slice(0, this.conversation.length), this.conversation) &&
+			conversation.length === this.conversation.length + this.admitted.length &&
+			results.length === this.admitted.length &&
+			new Set(results.map((result) => result.toolCallId)).size === results.length &&
+			this.admitted.every((call) => results.some((result) => result.toolCallId === call.id && result.toolName === call.name))
+		);
 	}
 
 	continueTurn(turn: ClaudeTurn, messages: Message[], results: ToolResultMessage[], signal: AbortSignal | undefined): void {
@@ -646,14 +695,16 @@ class ClaudeProcess implements LiveProcess {
 			const request = this.signal;
 			offerWorkerContinuation(request, {
 				message: parkedTurn.getMessage(),
-				handoff: owner => {
+				handoff: (owner) => {
 					if (this.turn !== parkedTurn || this.signal !== request || (!this.pendingError && (this.stopping || this.closed))) return;
 					// Successful slice cleanup may still abort the request signal.
 					// A parked child (or its pending continuation error) now belongs
 					// to the worker; continueTurn installs the next request signal.
 					this.workerOwner = owner;
 					this.setSignal(owner);
-					return () => { if (this.turn === parkedTurn && this.workerOwner === owner) this.kill(); };
+					return () => {
+						if (this.turn === parkedTurn && this.workerOwner === owner) this.kill();
+					};
 				},
 			});
 		} else this.kill(); // No trusted scope: return the batch, then use fresh replay.
@@ -694,7 +745,10 @@ class ClaudeProcess implements LiveProcess {
 		}
 		if (event.type === "messageStart") this.contextProbe?.refresh();
 		this.turn.handle(event);
-		if (this.turn.finished) { this.kill(); return; }
+		if (this.turn.finished) {
+			this.kill();
+			return;
+		}
 		if (event.type === "messageStop" && this.turn.waitingForAdmission) {
 			const intents = this.turn.getIntents();
 			// Only rejected bare calls: keep the turn open for the model's retry in its next message.
@@ -727,11 +781,18 @@ class ClaudeProcess implements LiveProcess {
 	}
 }
 
-function continueLiveProcess(turn: ClaudeTurn, owner: symbol, sessionId: string | undefined, configuration: unknown, messages: Message[], signal: AbortSignal | undefined): boolean {
+function continueLiveProcess(
+	turn: ClaudeTurn,
+	owner: symbol,
+	sessionId: string | undefined,
+	configuration: unknown,
+	messages: Message[],
+	signal: AbortSignal | undefined,
+): boolean {
 	const assistantIndex = messages.findLastIndex((message) => message.role === "assistant");
 	const assistant = messages[assistantIndex];
 	if (assistant?.role !== "assistant") return false;
-	const ids = assistant.content.flatMap((block) => block.type === "toolCall" ? [block.id] : []);
+	const ids = assistant.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : []));
 	const process = getLiveProcess(ids, owner, sessionId);
 	if (!(process instanceof ClaudeProcess)) return false;
 	if (process.consumeFailure(owner, turn)) return true;
@@ -768,7 +829,10 @@ async function startProcess(
 	configuration: unknown,
 	env: NodeJS.ProcessEnv,
 ): Promise<void> {
-	if (options?.signal?.aborted) { turn.fail(ABORT_MESSAGE, "aborted"); return; }
+	if (options?.signal?.aborted) {
+		turn.fail(ABORT_MESSAGE, "aborted");
+		return;
+	}
 	const input = toClaudeInput(context.messages);
 	let cliProcess: ClaudeProcess | undefined;
 	const bridge = await createToolBridge(input.tools, {
@@ -810,7 +874,16 @@ async function startProcess(
 		return;
 	}
 
-	cliProcess = new ClaudeProcess(child, bridge, files, turn, owner, options?.sessionId, configuration, structuredClone(conversationForReuse(context.messages)));
+	cliProcess = new ClaudeProcess(
+		child,
+		bridge,
+		files,
+		turn,
+		owner,
+		options?.sessionId,
+		configuration,
+		structuredClone(conversationForReuse(context.messages)),
+	);
 	cliProcess.start(toStreamJsonLine(input.userContent), options?.signal);
 }
 
@@ -827,7 +900,10 @@ export function createClaudeCodeStreamFunction(runClaude: RunClaude): StreamFunc
 
 		startProcess(runClaude, turn, model, context, options, owner, configuration, env).catch((error: unknown) => {
 			console.error("claude CLI turn failed:", error);
-			turn.fail(options?.signal?.aborted ? ABORT_MESSAGE : error instanceof ClaudeLaunchError ? error.message : START_FAILED_MESSAGE, options?.signal?.aborted ? "aborted" : "error");
+			turn.fail(
+				options?.signal?.aborted ? ABORT_MESSAGE : error instanceof ClaudeLaunchError ? error.message : START_FAILED_MESSAGE,
+				options?.signal?.aborted ? "aborted" : "error",
+			);
 		});
 
 		return stream;

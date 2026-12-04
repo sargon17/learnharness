@@ -31,6 +31,7 @@ const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt
 const { createSubscriptions, loadSubscriptionSDK } = require("./subscriptions.cjs");
 const { attachSubscriptionChild, subscriptionControl } = require("./subscription-ipc.cjs");
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
+const { repointDesktopEntries } = require("./desktop-entry.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
@@ -242,7 +243,12 @@ function startServer(port) {
 		serverProcess = child;
 		chatgptChild = attachChatGPTChild(child, chatgpt);
 		subscriptionChild = attachSubscriptionChild(child, subscriptions);
-		const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
+		const fwd = (buf) =>
+			buf
+				.toString()
+				.trimEnd()
+				.split("\n")
+				.forEach((l) => l && log(`server: ${l}`));
 		child.stdout.on("data", fwd);
 		child.stderr.on("data", fwd);
 		child.on("exit", (code, signal) => {
@@ -301,7 +307,9 @@ function openExternalLink(target) {
 	let scheme = "unparseable";
 	try {
 		scheme = new URL(target).protocol;
-	} catch { /* logged below */ }
+	} catch {
+		/* logged below */
+	}
 	if (EXTERNAL_LINK_SCHEMES.has(scheme)) {
 		void shell.openExternal(target);
 		return;
@@ -334,15 +342,15 @@ function createWindow(url, beforeLoad) {
 		...(process.platform === "darwin"
 			? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 22.5 } }
 			: {
-				titleBarStyle: "hidden",
-				// Native min/max/close on the right, at the OS's compact default
-				// height. Do not force the zoom-invariant native overlay to match
-				// the renderer's 60 CSS px bar: zooming out would cover its border.
-				// The renderer reserves the actual width via env(titlebar-area-*).
-				titleBarOverlay: chromeColors(appearance),
-				// Keep the custom bar alone; Alt reveals the native menu.
-				autoHideMenuBar: true,
-			}),
+					titleBarStyle: "hidden",
+					// Native min/max/close on the right, at the OS's compact default
+					// height. Do not force the zoom-invariant native overlay to match
+					// the renderer's 60 CSS px bar: zooming out would cover its border.
+					// The renderer reserves the actual width via env(titlebar-area-*).
+					titleBarOverlay: chromeColors(appearance),
+					// Keep the custom bar alone; Alt reveals the native menu.
+					autoHideMenuBar: true,
+				}),
 		webPreferences: {
 			contextIsolation: true,
 			sandbox: true,
@@ -382,8 +390,7 @@ function createWindow(url, beforeLoad) {
 	// and we do not ship that.
 	// "local-fonts": the appearance section's reading-font picker (2026-09-26).
 	const allowedPermissions = new Set(["media", "clipboard-sanitized-write", "local-fonts"]);
-	const fromOwnOrigin = (origin, permission) =>
-		origin === allowedOrigin() && allowedPermissions.has(permission);
+	const fromOwnOrigin = (origin, permission) => origin === allowedOrigin() && allowedPermissions.has(permission);
 	session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
 		const requestOrigin = details.requestingUrl ? new URL(details.requestingUrl).origin : null;
 		callback(fromOwnOrigin(requestOrigin, permission));
@@ -575,6 +582,22 @@ function setupAutoUpdater() {
 		log(`updater error: ${err?.message ?? err}`);
 		reportUpdateStatus("error");
 	});
+	// The old AppImage process receives the destination after installation,
+	// before relaunch. No migration or repair is attempted during startup.
+	if (process.platform === "linux") {
+		autoUpdater.on("appimage-filename-updated", (newPath) => {
+			try {
+				const xdgDataHome = process.env.XDG_DATA_HOME;
+				const dataHome = xdgDataHome && path.isAbsolute(xdgDataHome) ? xdgDataHome : path.join(app.getPath("home"), ".local", "share");
+				const dir = path.join(dataHome, "applications");
+				const { rewritten, failed } = repointDesktopEntries({ dir, oldPath: process.env.APPIMAGE, newPath });
+				log(`auto-update: AppImage renamed to ${newPath}; menu entries repointed: ${rewritten.join(", ") || "none"}`);
+				if (failed.length) log(`auto-update: menu entries skipped: ${failed.join(", ")}`);
+			} catch (err) {
+				log(`auto-update: menu entry repoint failed (${err?.message ?? err})`);
+			}
+		});
+	}
 }
 
 /** One result surface for manual checks. Preload buffers the navigation
@@ -586,7 +609,11 @@ function checkForUpdatesFromMenu() {
 			if (win.isMinimized()) win.restore();
 			win.focus();
 			const openSettings = () => {
-				try { win.webContents.send("lh:open-settings", "general"); } catch { /* window closed */ }
+				try {
+					win.webContents.send("lh:open-settings", "general");
+				} catch {
+					/* window closed */
+				}
 			};
 			if (win.webContents.isLoadingMainFrame()) win.webContents.once("did-finish-load", openSettings);
 			else openSettings();
@@ -601,8 +628,8 @@ function zoomStep(win, dir) {
 	const current = win.webContents.getZoomFactor();
 	const next =
 		dir > 0
-			? ZOOM_LADDER.find((f) => f > current + 0.001) ?? ZOOM_LADDER[ZOOM_LADDER.length - 1]
-			: [...ZOOM_LADDER].reverse().find((f) => f < current - 0.001) ?? ZOOM_LADDER[0];
+			? (ZOOM_LADDER.find((f) => f > current + 0.001) ?? ZOOM_LADDER[ZOOM_LADDER.length - 1])
+			: ([...ZOOM_LADDER].reverse().find((f) => f < current - 0.001) ?? ZOOM_LADDER[0]);
 	applyZoom(win, next);
 }
 
@@ -629,7 +656,18 @@ function installMenu() {
 				{ role: "quit" },
 			],
 		},
-		{ label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+		{
+			label: "Edit",
+			submenu: [
+				{ role: "undo" },
+				{ role: "redo" },
+				{ type: "separator" },
+				{ role: "cut" },
+				{ role: "copy" },
+				{ role: "paste" },
+				{ role: "selectAll" },
+			],
+		},
 		{
 			label: "View",
 			submenu: [
@@ -681,10 +719,13 @@ async function main() {
 
 	// Read the same record/custom theme the server uses before constructing
 	// any native window, including the external development shell.
-	appearance = readAppearance(serverDataDir({
-		devUrl: process.env.LH_DEV_URL, env: process.env,
-		packagedDataDir: DATA_DIR(), repoRoot: path.join(__dirname, ".."),
-	}));
+	const dataDir = serverDataDir({
+		devUrl: process.env.LH_DEV_URL,
+		env: process.env,
+		packagedDataDir: DATA_DIR(),
+		repoRoot: path.join(__dirname, ".."),
+	});
+	appearance = readAppearance(dataDir);
 	nativeTheme.themeSource = themeSourceFor(appearance.mode);
 
 	// Dev mode: point at a running `next dev` server (LH_DEV_URL) — no
@@ -746,13 +787,23 @@ async function main() {
 	// Renderer controls contain no token/URL/code operation. The separate server
 	// child is the only recipient of credential leases over inherited IPC.
 	ipcMain.handle("lh:chatgpt:control", async (event, command) => {
-		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return { error: "Untrusted desktop request." };
-		if (!chatgpt || !serverProcess?.connected) return { available: false, pending: false, activeId: null, accounts: [], error: "ChatGPT sign-in requires the desktop app's private server connection. Browser-only and externally launched development servers keep API-key connections." };
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow))
+			return { error: "Untrusted desktop request." };
+		if (!chatgpt || !serverProcess?.connected)
+			return {
+				available: false,
+				pending: false,
+				activeId: null,
+				accounts: [],
+				error:
+					"ChatGPT sign-in requires the desktop app's private server connection. Browser-only and externally launched development servers keep API-key connections.",
+			};
 		return chatGPTControl(command, chatgpt);
 	});
 
 	ipcMain.handle("lh:subscriptions:control", async (event, command) => {
-		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow))
+			throw new Error("Untrusted desktop request.");
 		if (!subscriptions || !serverProcess?.connected) {
 			if (command?.op === "status") return [];
 			throw new Error("Subscription sign-in requires the desktop app's private server connection.");
@@ -763,13 +814,33 @@ async function main() {
 	// The dev shell has no browser tabs. Only a one-use action on its own
 	// Next server may be resolved here; never accept an arbitrary external URL.
 	ipcMain.handle("lh:subscriptions:web-browser", async (event, action) => {
-		if (!devUrl || !trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted development request.");
+		if (
+			!devUrl ||
+			!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) ||
+			!trustedSender(event, new URL(url).origin, BrowserWindow)
+		)
+			throw new Error("Untrusted development request.");
 		await openWebSubscriptionBrowser(action, new URL(url).origin, { openExternal: (target) => shell.openExternal(target) });
 	});
 
-	ipcMain.handle("lh:attachment:pick", (event, mode) => pickAttachmentPath(event, mode, {
-		BrowserWindow, dialog, trustedAppWindows, origin: new URL(url).origin,
-	}));
+	ipcMain.handle("lh:attachment:pick", (event, mode) =>
+		pickAttachmentPath(event, mode, {
+			BrowserWindow,
+			dialog,
+			trustedAppWindows,
+			origin: new URL(url).origin,
+		}),
+	);
+
+	// Only the trusted app window can open this fixed directory. The
+	// renderer supplies no path (and this channel cannot open a file).
+	ipcMain.handle("lh:plugins:open-folder", async (event) => {
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow))
+			throw new Error("Untrusted desktop request.");
+		const folder = path.join(dataDir, "plugins");
+		if (!(await fs.promises.lstat(folder)).isDirectory() || (await shell.openPath(folder)))
+			throw new Error("Could not open the plugins folder.");
+	});
 
 	installMenu();
 
@@ -788,11 +859,13 @@ async function main() {
 		installUpdateNow();
 	});
 	ipcMain.handle("lh:update:get", (event) => {
-		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow))
+			throw new Error("Untrusted desktop request.");
 		return updateState;
 	});
 	ipcMain.handle("lh:update:check", (event) => {
-		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow))
+			throw new Error("Untrusted desktop request.");
 		checkForUpdates({ manual: true });
 	});
 
@@ -814,24 +887,29 @@ async function main() {
 	// The renderer reports every appearance write (and the record on load):
 	// the chrome follows without a restart.
 	ipcMain.on("lh:appearance", (event, next) => {
-		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return;
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow))
+			return;
 		appearance = normalizeAppearance(next);
 		nativeTheme.themeSource = themeSourceFor(appearance.mode);
 		for (const win of BrowserWindow.getAllWindows()) applyChrome(win);
 	});
-	reopenWindow = () => { chatgpt?.resume(); subscriptions?.resume(); return createWindow(url); };
+	reopenWindow = () => {
+		chatgpt?.resume();
+		subscriptions?.resume();
+		return createWindow(url);
+	};
 	app.on("activate", () => {
 		if (BrowserWindow.getAllWindows().length === 0) reopenWindow();
 	});
-	createWindow(url, firstWindow => {
-		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
-			trustedSender(event, new URL(url).origin, BrowserWindow);
+	createWindow(url, (firstWindow) => {
+		const fromFirstWindow = (event) =>
+			!firstWindow.isDestroyed() && event.sender === firstWindow.webContents && trustedSender(event, new URL(url).origin, BrowserWindow);
 		let messages;
 		if (app.isPackaged && !devUrl) {
 			const { dismissalStore, startMessages } = require("./startup-messages.cjs");
 			messages = startMessages(firstWindow, dismissalStore(app.getPath("userData")));
 		}
-		ipcMain.handle("lh:startup-message:take", event => messages && fromFirstWindow(event) ? messages.take() : null);
+		ipcMain.handle("lh:startup-message:take", (event) => (messages && fromFirstWindow(event) ? messages.take() : null));
 		ipcMain.handle("lh:startup-message:dismiss", (event, id) => !!messages && fromFirstWindow(event) && messages.dismiss(id));
 	});
 	log(`window open: ${url}`);

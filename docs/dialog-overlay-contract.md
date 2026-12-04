@@ -91,6 +91,16 @@ remain painted and retain state and scroll position. Only the active modal and i
 interactive children receive interaction/accessibility access. A child may naturally
 cover its parent's paint.
 
+### Scroll geometry
+
+Scrollbars are quiet, transient UI chrome. They should not change content width or
+make the right padding look wider than the left. When a scroller already has a
+right inset, keep a layout-consuming native scrollbar within that inset by reducing
+the padding by its actual occupied width; overlay scrollbars consume no width and
+need no compensation. Preserve the intended content bounds when overflow appears
+or disappears. Keep fixed headers/search and scrolling content aligned, and let
+scrolling panes reach their intended surface boundaries.
+
 ### Busy operations and close guards
 
 Source/folder/session/node deletion confirmations consume Escape without closing while
@@ -116,12 +126,12 @@ does not destroy Settings.
 
 ## Surface families
 
-| Family | Examples | Behavior |
-| --- | --- | --- |
-| Modal dialogs | Settings, setup, confirmations, provider connections, plugin dialogs, keyboard cheat sheet | Modal focus/accessibility/scroll isolation and domain-specific close guards. |
-| Anchored menus/popups | Model/thinking/provider/font/language menus, context menus, plugin menus, graph/statistics panels | Owner-scoped interaction with each popup's geometry, search/arrows, outside-pointer, scroll-close and focus-return rules. |
-| Content-area views | Chains browser, expanded diagrams/figures, expanded full plan | Main-content bounds with sidebar interaction, not viewport-modal isolation. |
-| Inline/noninteractive UI | Activity disclosures, notifications/update banners, drag previews | No modal interaction layer. |
+| Family                   | Examples                                                                                          | Behavior                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Modal dialogs            | Settings, setup, confirmations, provider connections, plugin dialogs, keyboard cheat sheet        | Modal focus/accessibility/scroll isolation and domain-specific close guards.                                              |
+| Anchored menus/popups    | Model/thinking/provider/font/language menus, context menus, plugin menus, graph/statistics panels | Owner-scoped interaction with each popup's geometry, search/arrows, outside-pointer, scroll-close and focus-return rules. |
+| Content-area views       | Chains browser, expanded diagrams/figures, expanded full plan                                     | Main-content bounds with sidebar interaction, not viewport-modal isolation.                                               |
+| Inline/noninteractive UI | Activity disclosures, notifications/update banners, drag previews                                 | No modal interaction layer.                                                                                               |
 
 ### Plugin menu repeated-anchor toggle
 
