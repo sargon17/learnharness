@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { apiAccessGate } from "./access.ts";
 import { compareSpecificity, extractParams, toHonoPath } from "./params.ts";
 import { routes as defaultRoutes, type RouteEntry } from "./routes.ts";
+import { createSpaHandler, type SpaOptions } from "./spa.ts";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
 type Handler = (request: Request, context: { params: Promise<Record<string, string | string[]>> }) => Response | Promise<Response>;
@@ -9,6 +10,8 @@ type Handler = (request: Request, context: { params: Promise<Record<string, stri
 export interface AppOptions {
 	routes?: readonly RouteEntry[];
 	env?: () => Record<string, string | undefined>;
+	/** Serve the built client (assets + index.html fallback for page routes). */
+	spa?: SpaOptions;
 }
 
 /** Next's behaviour for a method the route file does not export: HEAD runs
@@ -45,6 +48,6 @@ export function createApp(options: AppOptions = {}): Hono {
 		console.error("[http] unhandled route error:", error);
 		return new Response("Internal Server Error", { status: 500 });
 	});
-	app.notFound(() => new Response("Not Found", { status: 404 }));
+	app.notFound(options.spa ? createSpaHandler(options.spa) : () => new Response("Not Found", { status: 404 }));
 	return app;
 }
