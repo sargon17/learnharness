@@ -69,7 +69,7 @@ export function resolveAppearance(delta: AppearanceSettings | undefined) {
 	};
 }
 
-/** Reading fonts the app ships itself (next/font in app/layout.tsx), by
+/** Reading fonts the app ships itself (@fontsource-variable, imported by client/main.tsx), by
  *  family name → the CSS variable carrying the bundled face. They work
  *  without being installed: an installed copy wins by name, the bundled
  *  one fills in otherwise. Exported for the font menu and tests. */
