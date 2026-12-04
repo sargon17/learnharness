@@ -238,7 +238,7 @@ function startServer(port) {
 					ELECTRON_RUN_AS_NODE: "1",
 					NODE_ENV: "production",
 					PORT: String(port),
-					HOSTNAME: "127.0.0.1", // loopback only, never all interfaces
+					LH_HOST: "127.0.0.1", // loopback only, never all interfaces
 					LH_DATA_DIR: DATA_DIR(),
 					// The auth/keys store — the child reads AND writes this file itself
 					// (no env injection anymore: a spawn-time copy would shadow every

@@ -23,6 +23,15 @@ export default defineConfig({
 	},
 	build: { outDir: path.join(import.meta.dirname, "dist-client"), emptyOutDir: true, sourcemap: false },
 	server: {
+		// Dev serving allow-list: only what the client graph and the page need. The
+		// repo root also holds auth.json, credentials, data/, tests and docs, which
+		// Vite's default (everything under the root) would serve. fs.deny wins over
+		// allow, so secrets stay refused even inside an allowed directory.
+		fs: {
+			strict: true,
+			allow: ["client", "components", "lib", "public", "src", "node_modules", "config.ts", "index.html"].map((entry) => path.join(import.meta.dirname, entry)),
+			deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/auth.json*", "**/*credentials*.json*", "**/data/**", "**/src/{server,agent,store,http}/**"],
+		},
 		// Server code, generated plugin packages and user data never reach the client graph.
 		watch: { ignored: ["**/data/**", "**/dist/**", "**/dist-client/**", "**/dist-server/**", "**/core-plugins/**", "**/.fresh-data/**", "**/src/{server,agent,store,http}/**", "**/app/api/**", "**/tests/**", "**/docs/**", "**/electron/**"] },
 	},

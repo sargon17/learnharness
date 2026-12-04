@@ -65,10 +65,28 @@ describe("SPA serving", () => {
 });
 
 describe("server flags", () => {
-	it("reads -H/-p in both spellings and falls back otherwise", async () => {
-		const { flag } = await import("../src/http/args.ts");
-		assert.equal(flag(["-H", "--hostname"], "localhost", ["-H", "0.0.0.0"]), "0.0.0.0");
-		assert.equal(flag(["-p", "--port"], "3000", ["--port=4000"]), "4000");
-		assert.equal(flag(["-p", "--port"], "3000", []), "3000");
+	it("reads -H/-p in both spellings and ignores the rest", async () => {
+		const { listenArgs } = await import("../src/http/args.ts");
+		assert.deepEqual(listenArgs(["-H", "0.0.0.0", "-p", "3001"]), { hostname: "0.0.0.0", port: "3001" });
+		assert.deepEqual(listenArgs(["--port=4000", "--hostname", "::1", "--other"]), { hostname: "::1", port: "4000" });
+		assert.deepEqual(listenArgs([]), { hostname: undefined, port: undefined });
+	});
+
+	it("loads .env files in Next's order, earlier files and the real env winning", async () => {
+		const { loadDotEnv } = await import("../src/http/args.ts");
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lh-env-"));
+		const keys = ["LH_T_A", "LH_T_B", "LH_T_C", "LH_T_D"];
+		try {
+			fs.writeFileSync(path.join(dir, ".env.development.local"), "LH_T_A=devlocal\n");
+			fs.writeFileSync(path.join(dir, ".env.local"), "LH_T_A=local\nLH_T_B=local\n");
+			fs.writeFileSync(path.join(dir, ".env.development"), "LH_T_B=dev\nLH_T_C=dev\n");
+			fs.writeFileSync(path.join(dir, ".env"), "LH_T_C=base\nLH_T_D=base\n");
+			process.env.LH_T_D = "real";
+			loadDotEnv(dir, "development", { NODE_ENV: "development" });
+			assert.deepEqual(keys.map((key) => process.env[key]), ["devlocal", "local", "dev", "real"]);
+		} finally {
+			for (const key of keys) delete process.env[key];
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });

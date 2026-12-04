@@ -156,7 +156,7 @@ registerHooks({resolve(specifier,context,next){ const result=next(specifier,cont
 			...(ELECTRON_MODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
 			NODE_ENV: "production",
 			PORT: String(port),
-			HOSTNAME: "127.0.0.1",
+			LH_HOST: "127.0.0.1",
 			LH_DATA_DIR: dataDir,
 			LH_AUTH_FILE: authFile,
 		},

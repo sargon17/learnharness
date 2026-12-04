@@ -194,7 +194,7 @@ try {
   const guard = path.join(scratch, "imports.mjs");
   fs.writeFileSync(guard, `import {registerHooks} from 'node:module';import {realpathSync} from 'node:fs';import {fileURLToPath} from 'node:url';import path from 'node:path';\nconst roots=${JSON.stringify([standalone, path.join(data, "plugins")])};registerHooks({resolve(specifier,context,next){const result=next(specifier,context);if(result.url.startsWith('file:')){const file=realpathSync(fileURLToPath(result.url));if(!roots.some(root=>file===root||file.startsWith(root+path.sep)))throw Error('Import escaped disposable payload: '+file)}return result}});\n`);
   const serverLog = fs.openSync(path.join(scratch, "server.log"), "w");
-  child = spawn(runtime, ["--import", guard, path.join(standalone, "server.mjs")], { cwd: standalone, env: { ...cleanEnv, ELECTRON_RUN_AS_NODE: "1", HOSTNAME: "127.0.0.1", PORT: String(port) }, stdio: ["ignore", serverLog, serverLog] });
+  child = spawn(runtime, ["--import", guard, path.join(standalone, "server.mjs")], { cwd: standalone, env: { ...cleanEnv, ELECTRON_RUN_AS_NODE: "1", LH_HOST: "127.0.0.1", PORT: String(port) }, stdio: ["ignore", serverLog, serverLog] });
   fs.closeSync(serverLog);
   child.on("error", error => { fixtureError = error; });
   await until(async () => {
