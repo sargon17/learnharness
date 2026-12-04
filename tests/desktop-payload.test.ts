@@ -75,7 +75,7 @@ async function withPayload(test: (fixture: Fixture) => Promise<void> | void) {
 			const log = console.log; console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
 			try {
 				await buildServer({ root, bundle: (standalone: string) => {
-					fs.writeFileSync(path.join(standalone, "server.mjs"), "// fixture");
+					for (const entry of ["server.mjs", "shell.mjs"]) fs.writeFileSync(path.join(standalone, entry), "// fixture");
 					return { externals };
 				} });
 				return { status: 0, stdout: logs.join("\n"), stderr: "" };
@@ -124,7 +124,7 @@ describe("desktop standalone payload", () => {
 		const result = await run();
 		assert.equal(result.status, 0, result.stderr);
 		const out = path.join(root, STANDALONE);
-		assert.deepEqual(fs.readdirSync(out).sort(), ["core-plugins", "dist-client", "node_modules", "plugin-authoring", "scripts", "server.mjs", "src"].filter(name => name !== "node_modules" || fs.existsSync(path.join(out, name))));
+		assert.deepEqual(fs.readdirSync(out).sort(), ["core-plugins", "dist-client", "node_modules", "plugin-authoring", "scripts", "server.mjs", "shell.mjs", "src"].filter(name => name !== "node_modules" || fs.existsSync(path.join(out, name))));
 		assert.deepEqual(fs.readdirSync(path.join(out, "core-plugins")).sort(), ["coding-questions", "drawing-pad", "flashcards", "rich-code-blocks"]);
 		assert.equal(fs.readFileSync(path.join(out, "core-plugins", "flashcards", "assets", "font.woff"), "utf8"), "bundled-font");
 		assert.equal(fs.readFileSync(path.join(out, "dist-client", "asset.txt"), "utf8"), "fixture");

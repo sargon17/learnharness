@@ -4,7 +4,8 @@
  * src/http/dev.ts instead. scripts/build-server.mjs bundles this file into
  * dist-server/standalone/server.mjs, where config.ts's ROOT is that directory.
  *
- * Env contract (set by electron/main.cjs startServer): PORT, LH_HOST,
+ * Env contract (set by electron/main.cjs startServer): PORT (0 there: the
+ * shell's own front listener owns the app origin and forwards /api), LH_HOST,
  * LH_DATA_DIR, LH_AUTH_FILE, LH_DESKTOP_SERVER, LH_DESKTOP_API_SECRET. The
  * generic HOSTNAME is never read (Docker and CI export it). The chatgpt/subscription credential bridges talk over process.send/"message"
  * from inside the route modules and need nothing from this file. */
@@ -29,6 +30,8 @@ if (!spa) console.warn(`[lh-server] no client build at ${clientDir}: serving /ap
 await runServerStartup();
 const server = serve({ fetch: createApp({ spa }).fetch, port, hostname }, (info) => {
 	console.log(`[lh-server] listening on http://${info.address.includes(":") ? `[${info.address}]` : info.address}:${info.port}`);
+	// The desktop shell (PORT=0) forwards /api here once it hears the port.
+	process.send?.({ channel: "lh:server", op: "listening", port: info.port });
 });
 
 // main.cjs stops the child with SIGTERM. The default would skip process "exit"

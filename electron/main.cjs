@@ -38,6 +38,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 // Mirrors SIDEBAR_AUTOCLOSE in components/sidebar.tsx — keep in sync (the
 // renderer owns the number; this is the IPC widen target).
@@ -75,6 +76,8 @@ function serverEntry() {
 	// dist-server/standalone) under server/standalone/ — see electron-builder.yml.
 	return path.join(process.resourcesPath, "server", "standalone", "server.mjs");
 }
+/** The SPA half of the server (src/http/shell.ts), bundled beside it. */
+const shellEntry = () => path.join(path.dirname(serverEntry()), "shell.mjs");
 
 // ─── Single instance: two instances would fight over the data dir ─────────
 // ─── Browser-service helper (Wave E stage 3, owner 2026-10-10) ────────
@@ -148,6 +151,8 @@ if (process.argv.includes("--browser-service")) {
 }
 
 let serverProcess = null;
+/** The server child's port, once it reports listening (startServer). */
+let serverPort = null;
 let chatgpt = null;
 let chatgptChild = null;
 let subscriptions = null;
@@ -168,26 +173,18 @@ process.on("uncaughtException", (err) => {
 	}
 });
 
-/** The packaged server's preferred port. The page origin includes the port,
+/** The app origin's preferred port (startFront). The page origin includes the port,
  *  and Chromium keys localStorage, the HTTP cache and the V8 code cache by
  *  origin: a new port every launch loses saved settings (#186) and every
  *  cache. A busy or forbidden port falls back to a random one. */
 const SERVER_PORT = 43127;
 
-/** A free TCP port: `preferred` when it can be bound, else listen(0) → the
- *  kernel assigns one. The close→spawn race is theoretical; localhost ports
- *  are rarely contended, and a failed spawn surfaces in the health check
- *  with the child's stderr in the log. */
-function freePort(preferred = 0) {
+/** A free TCP port the kernel assigns (the browser-service helper's CDP port). */
+function freePort() {
 	return new Promise((resolve, reject) => {
 		const srv = net.createServer();
-		srv.once("error", (err) => {
-			if (preferred && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
-				log(`port ${preferred} unavailable (${err.code}) — using a random port`);
-				resolve(freePort());
-			} else reject(err);
-		});
-		srv.listen(preferred, "127.0.0.1", () => {
+		srv.once("error", reject);
+		srv.listen(0, "127.0.0.1", () => {
 			const { port } = srv.address();
 			srv.close(() => resolve(port));
 		});
@@ -251,6 +248,13 @@ function startServer(port) {
 			},
 		);
 		serverProcess = child;
+		serverPort = new Promise((resolve, reject) => {
+			child.on("message", (message) => {
+				if (message?.channel === "lh:server" && message.op === "listening") resolve(message.port);
+			});
+			child.once("exit", () => reject(new Error("server exited before it listened")));
+		});
+		serverPort.catch(() => {}); // each waiting request answers 503 itself
 		chatgptChild = attachChatGPTChild(child, chatgpt);
 		subscriptionChild = attachSubscriptionChild(child, subscriptions);
 		const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
@@ -270,20 +274,49 @@ function startServer(port) {
 	});
 }
 
-/** No "ready" event exists — poll until the server answers (docs-confirmed). */
-function waitUntilUp(url, tries = 150) {
+// Hop-by-hop headers describe one connection, never the forwarded message.
+const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"]);
+const endToEnd = (headers) => Object.fromEntries(Object.entries(headers).filter(([name]) => !HOP_BY_HOP.has(name)));
+
+/** /api goes to the server child unchanged (Host, the desktop secret header,
+ *  bodies and SSE streams), waiting while the child still boots. */
+function forwardToServer(req, res) {
+	(serverPort ?? Promise.reject()).then((port) => {
+		const upstream = http.request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: endToEnd(req.headers) }, (reply) => {
+			res.writeHead(reply.statusCode, reply.statusMessage, endToEnd(reply.headers));
+			res.flushHeaders(); // an event stream opens before its first event
+			reply.pipe(res);
+		});
+		upstream.on("error", () => {
+			if (!res.headersSent) res.writeHead(502);
+			res.end();
+		});
+		res.on("close", () => { if (!res.writableFinished) upstream.destroy(); });
+		req.pipe(upstream);
+	}, () => res.writeHead(503).end());
+}
+
+/** The app origin. This process serves the SPA from disk at once
+ *  (shell.mjs: the server's own SPA handler, first-paint theme included)
+ *  and forwards /api to the child, so the window loads while the server
+ *  boots. A busy or forbidden preferred port falls back to a random one. */
+function startFront(serveSpa, port = SERVER_PORT) {
 	return new Promise((resolve, reject) => {
-		const attempt = (n) => {
-			const req = http.get(url, (res) => {
-				res.resume();
-				resolve(res.statusCode !== undefined);
+		const front = http.createServer((req, res) => {
+			const pathname = req.url.split("?")[0];
+			if (pathname === "/api" || pathname.startsWith("/api/")) forwardToServer(req, res);
+			else serveSpa.then((serve) => serve(req, res), (err) => {
+				log(`shell failed: ${err?.stack ?? err}`);
+				res.writeHead(500).end();
 			});
-			req.on("error", () => {
-				if (n <= 0) reject(new Error(`server never answered on ${url}`));
-				else setTimeout(() => attempt(n - 1), 200);
-			});
-		};
-		attempt(tries);
+		});
+		front.once("error", (err) => {
+			if (port && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
+				log(`port ${port} unavailable (${err.code}) — using a random port`);
+				resolve(startFront(serveSpa, 0));
+			} else reject(err);
+		});
+		front.listen(port, "127.0.0.1", () => resolve(`http://127.0.0.1:${front.address().port}`));
 	});
 }
 
@@ -688,6 +721,15 @@ async function main() {
 	process.on("exit", killServer);
 	process.on("SIGHUP", killServer);
 
+	// Packaged: load the SPA module while Electron starts. config.ts reads the
+	// data dir at import; it is the one the server child gets.
+	let serveSpa;
+	if (!process.env.LH_DEV_URL) {
+		process.env.LH_DATA_DIR = DATA_DIR();
+		serveSpa = import(pathToFileURL(shellEntry()).href).then((shell) => shell.serveSpa);
+		serveSpa.catch(() => {}); // logged per request (startFront)
+	}
+
 	await app.whenReady();
 
 	// Read the same record/custom theme the server uses before constructing
@@ -702,14 +744,9 @@ async function main() {
 	// spawn, no packaging, Vite HMR. The rest of this shell still applies
 	// (guards, menu, single instance).
 	const devUrl = process.env.LH_DEV_URL;
-	const url = devUrl ?? `http://127.0.0.1:${await freePort(SERVER_PORT)}`;
+	let url = devUrl;
 	if (!devUrl) {
 		desktopAPISecret = randomBytes(32).toString("hex");
-		const ownedOrigin = new URL(url).origin;
-		// All URLs, not only /api: remove the header again on external redirects.
-		session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["<all_urls>"] }, (details, callback) => {
-			callback({ requestHeaders: desktopAPIHeaders(details, ownedOrigin, desktopAPISecret, [...trustedAppWindows]) });
-		});
 		chatgpt = createChatGPT({
 			store: fileStore(path.join(app.getPath("userData"), "chatgpt-credentials.json")),
 			openExternal: (target) => shell.openExternal(target),
@@ -727,12 +764,17 @@ async function main() {
 				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:subscriptions:changed");
 			},
 		});
-		await subscriptions.ready;
+		// The bridges await subscriptions.ready per request; the child need not wait.
 		log(`starting server: ${serverEntry()}`);
 		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
-		await startServer(new URL(url).port);
-		await waitUntilUp(url);
-		log(`server up: ${url}`);
+		await startServer(0);
+		url = await startFront(serveSpa);
+		const ownedOrigin = new URL(url).origin;
+		// All URLs, not only /api: remove the header again on external redirects.
+		session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["<all_urls>"] }, (details, callback) => {
+			callback({ requestHeaders: desktopAPIHeaders(details, ownedOrigin, desktopAPISecret, [...trustedAppWindows]) });
+		});
+		serverPort.then((port) => log(`server up: ${url} (server port ${port})`), (err) => log(`server failed: ${err.message}`));
 	} else {
 		log(`dev mode: ${devUrl} — waiting for server`);
 		const { waitForDevServer } = require("./dev-server-readiness.cjs");
