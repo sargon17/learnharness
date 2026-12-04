@@ -24,15 +24,8 @@ import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { GraphCostControl } from "@/components/graph-view.tsx";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { Hint } from "@/components/ui/hint";
-import { earlyFetch } from "@/client/boot";
+import { earlyFetch, useHomeDataMark } from "@/client/boot";
 import type { ChatSummary, GraphCostSummary, GraphSnapshot } from "@/src/core";
-
-/** Start-up benchmark marker (scripts/bench-startup.mjs `rendered`): the first commit showing all three home reads. */
-function useHomeDataMark(loaded: boolean): void {
-	useEffect(() => {
-		if (loaded && !performance.getEntriesByName("lh:home-data").length) performance.mark("lh:home-data");
-	}, [loaded]);
-}
 
 /** The quiet centered summary — a pure body (props in, markup out) so
  * the render suite can pin it statically. Very quiet by owner ruling:

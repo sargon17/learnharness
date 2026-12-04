@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { DEFAULT_THEME, type AppearanceSettings, type Theme } from "@/src/core";
 
 /** The first-paint theme the server put in index.html (src/http/spa.ts):
@@ -17,6 +18,14 @@ export function earlyFetch(url: string): Promise<Response> {
 	if (!early) return fresh();
 	delete window.__lhEarly![url];
 	return early.then((res) => res.ok ? res : fresh(), fresh);
+}
+
+/** Start-up benchmark marker (scripts/bench-startup.mjs `rendered`): the
+ * first commit showing the home's data, on either home view. */
+export function useHomeDataMark(loaded: boolean): void {
+	useEffect(() => {
+		if (loaded && !performance.getEntriesByName("lh:home-data").length) performance.mark("lh:home-data");
+	}, [loaded]);
 }
 
 export function readBoot(): Boot {
