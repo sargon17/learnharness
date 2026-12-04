@@ -30,7 +30,7 @@ function start(kind, port, extraEnv = {}) {
 	let cmd, args, cwd;
 	if (kind === "next") { cmd = process.execPath; args = [path.join(ROOT, ".next/standalone/server.js")]; cwd = path.join(ROOT, ".next/standalone"); }
 	else if (BUNDLE) { cmd = process.execPath; args = [path.join(tmp, "hono-server.mjs")]; cwd = ROOT; }
-	else { cmd = path.join(ROOT, "node_modules/.bin/tsx"); args = [path.join(ROOT, "src/http/server.ts")]; cwd = ROOT; }
+	else { cmd = process.execPath; args = ["--import", "tsx", path.join(ROOT, "src/http/server.ts")]; cwd = ROOT; }
 	const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
 	child.log = "";
 	child.stdout.on("data", (b) => (child.log += b)); child.stderr.on("data", (b) => (child.log += b));
