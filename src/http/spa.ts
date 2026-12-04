@@ -43,19 +43,14 @@ export interface SpaOptions {
 }
 
 /** Whether a missing GET is a page navigation (gets index.html) rather than a
- * missing file. A last segment with an extension counts as a file unless the
- * client asked for HTML. */
-function isPageRequest(pathname: string, accept: string | undefined): boolean {
-	if (pathname.startsWith("/assets/")) return false;
-	if (pathname === "/index.html") return true;
-	if (accept?.includes("text/html")) return true;
-	return !path.posix.extname(pathname);
-}
+ * missing file: no file extension (or /index.html itself), not under /assets/. */
+const isPageRequest = (pathname: string): boolean => !pathname.startsWith("/assets/") && (pathname === "/index.html" || !path.posix.extname(pathname));
 
 export function createSpaHandler({ clientDir }: SpaOptions) {
 	const root = path.resolve(clientDir);
-	let template: Promise<string> | undefined;
-	const readTemplate = () => (template ??= fs.readFile(path.join(root, "index.html"), "utf8"));
+	let template: string | undefined;
+	// Cache only a successful read, so a transient failure is not permanent.
+	const readTemplate = async () => (template ??= await fs.readFile(path.join(root, "index.html"), "utf8"));
 
 	async function serveFile(c: Context, pathname: string): Promise<Response | null> {
 		let rel: string;
@@ -88,7 +83,7 @@ export function createSpaHandler({ clientDir }: SpaOptions) {
 		}
 		const file = await serveFile(c, pathname);
 		if (file) return file;
-		if (!isPageRequest(pathname, c.req.header("accept"))) return new Response("Not Found", { status: 404 });
+		if (!isPageRequest(pathname)) return new Response("Not Found", { status: 404 });
 		const body = renderIndexHtml(await readTemplate());
 		return new Response(method === "HEAD" ? null : body, { headers: NO_STORE_HTML });
 	};
