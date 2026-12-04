@@ -59,16 +59,17 @@ before(async () => {
 	server = spawn(process.execPath, ["server.mjs"], {
 		cwd: STANDALONE, stdio: ["ignore", "pipe", "pipe"],
 		env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, "config"), XDG_CACHE_HOME: path.join(home, "cache"),
-			NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1", LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1" },
+			NODE_ENV: "production", PORT: String(port), LH_HOST: "127.0.0.1", LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1" },
 	});
 	const keep = (chunk) => { serverLog = (serverLog + chunk).slice(-8000); };
 	server.stdout.on("data", keep); server.stderr.on("data", keep);
 	const exited = new Promise((_, reject) => server.once("exit", (code) => reject(new Error(`server exited early (${code})\n${serverLog}`))));
 	const ready = (async () => {
-		for (;;) {
+		for (const deadline = Date.now() + 60_000; Date.now() < deadline;) {
 			try { if ((await fetch(origin)).status === 200) return; } catch { /* not listening yet */ }
 			await new Promise((r) => setTimeout(r, 100));
 		}
+		throw new Error(`server not ready within 60 s\n${serverLog}`);
 	})();
 	await Promise.race([ready, exited]);
 	// Core plugins ship disabled; enable them so their views and settings exist.
