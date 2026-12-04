@@ -804,7 +804,6 @@ function scanPluginQuestionCalls(messages: readonly LhMessage[]): PluginQuestion
 export function pendingPluginQuestionOf(messages: readonly LhMessage[]): PluginQuestionSnapshot | undefined {
 	return pluginQuestionCallsOf(messages).find(call => call.status === "answerable")?.snapshot;
 }
-export const danglingPluginQuestionOf = pendingPluginQuestionOf;
 
 /** The pending-question gate (findPendingToolCall's native twin): the
  *  NEWEST assistant message's FIRST answerable question-tool call with no
@@ -920,12 +919,6 @@ export function probeDoneResultIds(messages: readonly LhMessage[]): Set<string> 
  *  only a concluded call plus a matching successful result means teach. */
 export function hasProbeDone(messages: readonly LhMessage[]): boolean {
 	return probeDoneResultIds(messages).size > 0;
-}
-
-/** Every toolResult id in the record — answer-event validation (the call
- *  must be a DANGLING question call, not an already-answered one). */
-export function answeredCallIds(messages: readonly LhMessage[]): Set<string> {
-	return resultIdsFrom(messages);
 }
 
 // ─── the continuation fold (Wave D: the SDK's

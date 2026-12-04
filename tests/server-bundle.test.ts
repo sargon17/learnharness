@@ -73,6 +73,7 @@ describe("server bundle", () => {
 			}
 			const outputs = fs.readdirSync(directory).filter((name) => name.endsWith(".mjs"));
 			assert.ok(outputs.includes("server.mjs"));
+			assert.ok(outputs.includes("shell.mjs"), "the desktop shell's SPA front is bundled beside the server");
 			assert.ok(outputs.length > 1, "lazy routes are split out of the entry");
 			const text = outputs.map((name) => fs.readFileSync(path.join(directory, name), "utf8")).join("\n");
 			assert.ok(!/from "next[/"]/.test(text), "no Next.js module in the bundle");

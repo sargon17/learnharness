@@ -41,6 +41,7 @@ export const RUNTIME_FILES = [path.join("src", "agent", "system-prompt.md"), pat
 /** Required in the payload; the teacher agent reads the prompts at request time. */
 export const REQUIRED_ASSETS = [
 	"server.mjs",
+	"shell.mjs",
 	path.join("scripts", "plugin-loader.cjs"),
 	path.join("dist-client", "index.html"),
 	path.join("dist-client", "plugin-loader.js"),

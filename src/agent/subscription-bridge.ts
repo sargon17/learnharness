@@ -1,7 +1,7 @@
 import type { Api, Model, ModelAuth } from "@earendil-works/pi-ai";
 import { onWebSubscriptionPacket, webSubscriptionRequest, webSubscriptionsEnabled } from "./subscription-runtime.ts";
 import { NATIVE_SUBSCRIPTIONS, type NativeSubscriptionProviderId, type NativeSubscriptionScope, type NativeSubscriptionSnapshot, type NativeSubscriptionStatus } from "../core/contracts/subscriptions.ts";
-import type { AdmissionScope, NoDispatchKind } from "./chatgpt-request-cycle.ts";
+import type { AdmissionScope, NoDispatchKind } from "./subscription-request-cycle.ts";
 
 interface Pending { op: string; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }
 interface State {

@@ -13,13 +13,15 @@ export type RouteModule = { [M in Method]?: RouteHandler["bivarianceHack"] };
 export interface RouteEntry {
 	readonly pattern: string;
 	readonly load: () => Promise<RouteModule>;
+	/** The home page reads it on launch: src/http/server.ts loads it right after listen. */
+	readonly prewarm?: boolean;
 }
 
-const route = (pattern: string, load: () => Promise<RouteModule>): RouteEntry => ({ pattern, load });
+const route = (pattern: string, load: () => Promise<RouteModule>, prewarm?: "prewarm"): RouteEntry => ({ pattern, load, prewarm: !!prewarm });
 
 export const routes: readonly RouteEntry[] = [
 	route("/api/activity/abort", () => import("../../app/api/activity/abort/route.ts")),
-	route("/api/activity", () => import("../../app/api/activity/route.ts")),
+	route("/api/activity", () => import("../../app/api/activity/route.ts"), "prewarm"),
 	route("/api/chat", () => import("../../app/api/chat/route.ts")),
 	route("/api/chats/[id]/artifact-ui", () => import("../../app/api/chats/[id]/artifact-ui/route.ts")),
 	route("/api/chats/[id]/dismiss", () => import("../../app/api/chats/[id]/dismiss/route.ts")),
@@ -32,37 +34,37 @@ export const routes: readonly RouteEntry[] = [
 	route("/api/chats/[id]/side-chats/[threadId]/stop", () => import("../../app/api/chats/[id]/side-chats/[threadId]/stop/route.ts")),
 	route("/api/chats/[id]/steer", () => import("../../app/api/chats/[id]/steer/route.ts")),
 	route("/api/chats/[id]/stream", () => import("../../app/api/chats/[id]/stream/route.ts")),
-	route("/api/chats", () => import("../../app/api/chats/route.ts")),
+	route("/api/chats", () => import("../../app/api/chats/route.ts"), "prewarm"),
 	route("/api/claude-code", () => import("../../app/api/claude-code/route.ts")),
 	route("/api/custom-provider", () => import("../../app/api/custom-provider/route.ts")),
-	route("/api/events", () => import("../../app/api/events/route.ts")),
-	route("/api/graph/costs", () => import("../../app/api/graph/costs/route.ts")),
+	route("/api/events", () => import("../../app/api/events/route.ts"), "prewarm"),
+	route("/api/graph/costs", () => import("../../app/api/graph/costs/route.ts"), "prewarm"),
 	route("/api/graph/coverage/extract", () => import("../../app/api/graph/coverage/extract/route.ts")),
 	route("/api/graph/import", () => import("../../app/api/graph/import/route.ts")),
 	route("/api/graph/nodes/[id]", () => import("../../app/api/graph/nodes/[id]/route.ts")),
 	route("/api/graph/positions", () => import("../../app/api/graph/positions/route.ts")),
-	route("/api/graph/render-settings", () => import("../../app/api/graph/render-settings/route.ts")),
-	route("/api/graph", () => import("../../app/api/graph/route.ts")),
+	route("/api/graph/render-settings", () => import("../../app/api/graph/render-settings/route.ts"), "prewarm"),
+	route("/api/graph", () => import("../../app/api/graph/route.ts"), "prewarm"),
 	route("/api/graph/sources/folders/[id]", () => import("../../app/api/graph/sources/folders/[id]/route.ts")),
-	route("/api/graph/sources", () => import("../../app/api/graph/sources/route.ts")),
-	route("/api/graph/status", () => import("../../app/api/graph/status/route.ts")),
+	route("/api/graph/sources", () => import("../../app/api/graph/sources/route.ts"), "prewarm"),
+	route("/api/graph/status", () => import("../../app/api/graph/status/route.ts"), "prewarm"),
 	route("/api/jobs", () => import("../../app/api/jobs/route.ts")),
 	route("/api/keys/[id]", () => import("../../app/api/keys/[id]/route.ts")),
 	route("/api/keys", () => import("../../app/api/keys/route.ts")),
-	route("/api/models", () => import("../../app/api/models/route.ts")),
+	route("/api/models", () => import("../../app/api/models/route.ts"), "prewarm"),
 	route("/api/plugins/[id]/assets/[...file]", () => import("../../app/api/plugins/[id]/assets/[...file]/route.ts")),
 	route("/api/plugins/[id]/call", () => import("../../app/api/plugins/[id]/call/route.ts")),
 	route("/api/plugins/[id]/documents/markdown", () => import("../../app/api/plugins/[id]/documents/markdown/route.ts")),
 	route("/api/plugins/[id]", () => import("../../app/api/plugins/[id]/route.ts")),
-	route("/api/plugins", () => import("../../app/api/plugins/route.ts")),
+	route("/api/plugins", () => import("../../app/api/plugins/route.ts"), "prewarm"),
 	route("/api/search", () => import("../../app/api/search/route.ts")),
 	route("/api/settings/prompts", () => import("../../app/api/settings/prompts/route.ts")),
 	route("/api/settings/prompts/[...segment]", () => import("../../app/api/settings/prompts/[...segment]/route.ts")),
-	route("/api/settings", () => import("../../app/api/settings/route.ts")),
+	route("/api/settings", () => import("../../app/api/settings/route.ts"), "prewarm"),
 	route("/api/settings/[section]", () => import("../../app/api/settings/[section]/route.ts")),
-	route("/api/stt/token", () => import("../../app/api/stt/token/route.ts")),
+	route("/api/stt/token", () => import("../../app/api/stt/token/route.ts"), "prewarm"),
 	route("/api/subscriptions/browser", () => import("../../app/api/subscriptions/browser/route.ts")),
 	route("/api/subscriptions", () => import("../../app/api/subscriptions/route.ts")),
 	route("/api/themes/[id]", () => import("../../app/api/themes/[id]/route.ts")),
-	route("/api/themes", () => import("../../app/api/themes/route.ts")),
+	route("/api/themes", () => import("../../app/api/themes/route.ts"), "prewarm"),
 ];

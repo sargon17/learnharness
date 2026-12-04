@@ -31,13 +31,14 @@ const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt
 const { createSubscriptions, loadSubscriptionSDK } = require("./subscriptions.cjs");
 const { attachSubscriptionChild, subscriptionControl } = require("./subscription-ipc.cjs");
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
+const { startFront } = require("./front.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
-const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 // Mirrors SIDEBAR_AUTOCLOSE in components/sidebar.tsx — keep in sync (the
 // renderer owns the number; this is the IPC widen target).
@@ -75,6 +76,27 @@ function serverEntry() {
 	// dist-server/standalone) under server/standalone/ — see electron-builder.yml.
 	return path.join(process.resourcesPath, "server", "standalone", "server.mjs");
 }
+
+let serverProcess = null;
+let chatgpt = null;
+let chatgptChild = null;
+let subscriptions = null;
+let subscriptionChild = null;
+// Per-launch request capability, never OAuth tokens and never renderer state.
+let desktopAPISecret = null;
+let reopenWindow = null;
+const trustedAppWindows = new Set();
+
+// A GUI shell must never die to a stray exception (EPIPE dialogs, a race
+// in an event handler): the window + child server are the product, and
+// anything main-side is recoverable by logging it. Log-and-continue.
+process.on("uncaughtException", (err) => {
+	try {
+		log(`uncaught: ${err?.stack ?? err}`);
+	} catch {
+		/* nothing left to write to */
+	}
+});
 
 // ─── Single instance: two instances would fight over the data dir ─────────
 // ─── Browser-service helper (Wave E stage 3, owner 2026-10-10) ────────
@@ -147,47 +169,12 @@ if (process.argv.includes("--browser-service")) {
 	}
 }
 
-let serverProcess = null;
-let chatgpt = null;
-let chatgptChild = null;
-let subscriptions = null;
-let subscriptionChild = null;
-// Per-launch request capability, never OAuth tokens and never renderer state.
-let desktopAPISecret = null;
-let reopenWindow = null;
-const trustedAppWindows = new Set();
-
-// A GUI shell must never die to a stray exception (EPIPE dialogs, a race
-// in an event handler): the window + child server are the product, and
-// anything main-side is recoverable by logging it. Log-and-continue.
-process.on("uncaughtException", (err) => {
-	try {
-		log(`uncaught: ${err?.stack ?? err}`);
-	} catch {
-		/* nothing left to write to */
-	}
-});
-
-/** The packaged server's preferred port. The page origin includes the port,
- *  and Chromium keys localStorage, the HTTP cache and the V8 code cache by
- *  origin: a new port every launch loses saved settings (#186) and every
- *  cache. A busy or forbidden port falls back to a random one. */
-const SERVER_PORT = 43127;
-
-/** A free TCP port: `preferred` when it can be bound, else listen(0) → the
- *  kernel assigns one. The close→spawn race is theoretical; localhost ports
- *  are rarely contended, and a failed spawn surfaces in the health check
- *  with the child's stderr in the log. */
-function freePort(preferred = 0) {
+/** A free TCP port the kernel assigns (the browser-service helper's CDP port). */
+function freePort() {
 	return new Promise((resolve, reject) => {
 		const srv = net.createServer();
-		srv.once("error", (err) => {
-			if (preferred && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
-				log(`port ${preferred} unavailable (${err.code}) — using a random port`);
-				resolve(freePort());
-			} else reject(err);
-		});
-		srv.listen(preferred, "127.0.0.1", () => {
+		srv.once("error", reject);
+		srv.listen(0, "127.0.0.1", () => {
 			const { port } = srv.address();
 			srv.close(() => resolve(port));
 		});
@@ -223,68 +210,72 @@ function log(line) {
 	}
 }
 
-function startServer(port) {
-	return new Promise((resolve, reject) => {
-		const child = spawn(
-			process.execPath,
-			// No preload: the bundle and its dependencies never assign
-			// process.title (tests/server-bundle.test.ts), so nothing here can
-			// check this Node-mode process in as a macOS foreground app.
-			[serverEntry()],
-			{
-				cwd: path.dirname(serverEntry()),
-				env: {
-					...process.env,
-					ELECTRON_RUN_AS_NODE: "1",
-					NODE_ENV: "production",
-					PORT: String(port),
-					LH_HOST: "127.0.0.1", // loopback only, never all interfaces
-					LH_DATA_DIR: DATA_DIR(),
-					// The auth/keys store — the child reads AND writes this file itself
-					// (no env injection anymore: a spawn-time copy would shadow every
-					// settings-page key change until restart; env wins over file).
-					LH_AUTH_FILE: AUTH_FILE(),
-					LH_DESKTOP_SERVER: "1",
-					LH_DESKTOP_API_SECRET: desktopAPISecret,
-				},
-				stdio: ["ignore", "pipe", "pipe", "ipc"],
+/** Spawns the server child (PORT 0: the front listener owns the app origin)
+ *  and attaches the credential bridges in the same tick, so no child message
+ *  arrives before them. `port` resolves when the child reports listening. */
+function spawnServer() {
+	const child = spawn(
+		process.execPath,
+		// No preload: the bundle and its dependencies never assign
+		// process.title (tests/server-bundle.test.ts), so nothing here can
+		// check this Node-mode process in as a macOS foreground app.
+		[serverEntry()],
+		{
+			cwd: path.dirname(serverEntry()),
+			env: {
+				...process.env,
+				ELECTRON_RUN_AS_NODE: "1",
+				NODE_ENV: "production",
+				PORT: "0",
+				LH_HOST: "127.0.0.1", // loopback only, never all interfaces
+				LH_DATA_DIR: DATA_DIR(),
+				// The auth/keys store — the child reads AND writes this file itself
+				// (no env injection anymore: a spawn-time copy would shadow every
+				// settings-page key change until restart; env wins over file).
+				LH_AUTH_FILE: AUTH_FILE(),
+				LH_DESKTOP_SERVER: "1",
+				LH_DESKTOP_API_SECRET: desktopAPISecret,
 			},
-		);
-		serverProcess = child;
-		chatgptChild = attachChatGPTChild(child, chatgpt);
-		subscriptionChild = attachSubscriptionChild(child, subscriptions);
-		const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
-		child.stdout.on("data", fwd);
-		child.stderr.on("data", fwd);
-		child.on("exit", (code, signal) => {
-			log(`server exited (code=${code} signal=${signal})`);
-			serverProcess = null;
-			chatgptChild?.dispose();
-			chatgptChild = null;
-			subscriptionChild?.dispose();
-			subscriptionChild = null;
-			chatgpt?.close();
-			subscriptions?.close();
-		});
-		resolve(child);
+			stdio: ["ignore", "pipe", "pipe", "ipc"],
+		},
+	);
+	serverProcess = child;
+	const port = Promise.withResolvers();
+	port.promise.catch(() => {}); // startFront logs it and answers 503
+	child.on("message", (message) => {
+		if (message?.channel === "lh:server" && message.op === "listening") port.resolve(message.port);
 	});
-}
-
-/** No "ready" event exists — poll until the server answers (docs-confirmed). */
-function waitUntilUp(url, tries = 150) {
-	return new Promise((resolve, reject) => {
-		const attempt = (n) => {
-			const req = http.get(url, (res) => {
-				res.resume();
-				resolve(res.statusCode !== undefined);
-			});
-			req.on("error", () => {
-				if (n <= 0) reject(new Error(`server never answered on ${url}`));
-				else setTimeout(() => attempt(n - 1), 200);
-			});
-		};
-		attempt(tries);
+	child.once("error", (err) => {
+		log(`server spawn failed: ${err?.message ?? err}`);
+		port.reject(err);
 	});
+	chatgptChild = attachChatGPTChild(child, chatgpt);
+	// Created after the spawn: resolving its SDK costs main ~30 ms.
+	subscriptions = createSubscriptions({
+		directory: app.getPath("userData"),
+		loadSDK: () => loadSubscriptionSDK(path.dirname(serverEntry())),
+		openExternal: (target) => shell.openExternal(target),
+		onChange: (snapshot) => {
+			subscriptionChild?.send(snapshot);
+			for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:subscriptions:changed");
+		},
+	});
+	subscriptionChild = attachSubscriptionChild(child, subscriptions);
+	const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
+	child.stdout.on("data", fwd);
+	child.stderr.on("data", fwd);
+	child.on("exit", (code, signal) => {
+		port.reject(new Error("server exited before it listened"));
+		log(`server exited (code=${code} signal=${signal})`);
+		serverProcess = null;
+		chatgptChild?.dispose();
+		chatgptChild = null;
+		subscriptionChild?.dispose();
+		subscriptionChild = null;
+		chatgpt?.close();
+		subscriptions?.close();
+	});
+	return { child, port: port.promise };
 }
 
 function killServer() {
@@ -688,6 +679,33 @@ async function main() {
 	process.on("exit", killServer);
 	process.on("SIGHUP", killServer);
 
+	// Packaged: the server child, the SPA module and the app origin start
+	// while Electron itself starts (none needs app-ready). config.ts reads
+	// the data dir at import; it is the one the server child gets.
+	const devUrl = process.env.LH_DEV_URL;
+	let url = devUrl;
+	if (!devUrl) {
+		desktopAPISecret = randomBytes(32).toString("hex");
+		chatgpt = createChatGPT({
+			store: fileStore(path.join(app.getPath("userData"), "chatgpt-credentials.json")),
+			openExternal: (target) => shell.openExternal(target),
+			onChange: (value) => {
+				chatgptChild?.send(value);
+				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:chatgpt:changed");
+			},
+		});
+		// The bridges await subscriptions.ready per request; the child need not wait.
+		log(`starting server: ${serverEntry()}`);
+		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
+		const serverPortReady = spawnServer().port;
+		process.env.LH_DATA_DIR = DATA_DIR();
+		const serveSpa = import(pathToFileURL(path.join(path.dirname(serverEntry()), "shell.mjs")).href).then((shell) => shell.serveSpa);
+		serveSpa.catch(() => {}); // logged per request (startFront)
+		const front = await startFront({ serveSpa, serverPort: serverPortReady, log });
+		url = `http://127.0.0.1:${front.address().port}`;
+		serverPortReady.then((port) => log(`server up: ${url} (server port ${port})`), () => {});
+	}
+
 	await app.whenReady();
 
 	// Read the same record/custom theme the server uses before constructing
@@ -701,38 +719,12 @@ async function main() {
 	// Dev mode: point at a running `npm run dev` server (LH_DEV_URL) — no
 	// spawn, no packaging, Vite HMR. The rest of this shell still applies
 	// (guards, menu, single instance).
-	const devUrl = process.env.LH_DEV_URL;
-	const url = devUrl ?? `http://127.0.0.1:${await freePort(SERVER_PORT)}`;
 	if (!devUrl) {
-		desktopAPISecret = randomBytes(32).toString("hex");
 		const ownedOrigin = new URL(url).origin;
 		// All URLs, not only /api: remove the header again on external redirects.
 		session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["<all_urls>"] }, (details, callback) => {
 			callback({ requestHeaders: desktopAPIHeaders(details, ownedOrigin, desktopAPISecret, [...trustedAppWindows]) });
 		});
-		chatgpt = createChatGPT({
-			store: fileStore(path.join(app.getPath("userData"), "chatgpt-credentials.json")),
-			openExternal: (target) => shell.openExternal(target),
-			onChange: (value) => {
-				chatgptChild?.send(value);
-				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:chatgpt:changed");
-			},
-		});
-		subscriptions = createSubscriptions({
-			directory: app.getPath("userData"),
-			loadSDK: () => loadSubscriptionSDK(path.dirname(serverEntry())),
-			openExternal: (target) => shell.openExternal(target),
-			onChange: (snapshot) => {
-				subscriptionChild?.send(snapshot);
-				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:subscriptions:changed");
-			},
-		});
-		await subscriptions.ready;
-		log(`starting server: ${serverEntry()}`);
-		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
-		await startServer(new URL(url).port);
-		await waitUntilUp(url);
-		log(`server up: ${url}`);
 	} else {
 		log(`dev mode: ${devUrl} — waiting for server`);
 		const { waitForDevServer } = require("./dev-server-readiness.cjs");
