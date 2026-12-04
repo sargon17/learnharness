@@ -29,7 +29,8 @@ async function dispatch(entry: RouteEntry, request: Request): Promise<Response> 
 			? new Response(null, { status: 204, headers: { Allow: allow } })
 			: new Response(null, { status: 405, headers: { Allow: allow } });
 	}
-	const params = extractParams(entry.pattern, new URL(request.url).pathname);
+	// Hono matches a trailing slash (strict: false); Next redirected it. Serve it.
+	const params = extractParams(entry.pattern, new URL(request.url).pathname.replace(/(.)\/$/, "$1"));
 	if (!params) return new Response("Bad Request", { status: 400 });
 	const response = await handler(request, { params: Promise.resolve(params) });
 	if (method === "HEAD" && handlers.HEAD === undefined) {

@@ -9,11 +9,12 @@ import path from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { createServer as createVite } from "vite";
 import { runServerStartup } from "../server/startup.ts";
-import { flag } from "./args.ts";
+import { flag, loadDotEnv } from "./args.ts";
 import { createApp } from "./app.ts";
 import { renderIndexHtml } from "./spa.ts";
 
 const root = path.resolve(import.meta.dirname, "../..");
+loadDotEnv(root);
 const hostname = flag(["-H", "--hostname"], process.env.HOSTNAME || "localhost");
 const port = Number(flag(["-p", "--port"], process.env.PORT ?? "3000"));
 
