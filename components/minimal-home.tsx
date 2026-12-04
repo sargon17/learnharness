@@ -27,6 +27,13 @@ import { Hint } from "@/components/ui/hint";
 import { earlyFetch } from "@/client/boot";
 import type { ChatSummary, GraphCostSummary, GraphSnapshot } from "@/src/core";
 
+/** Start-up benchmark marker (scripts/bench-startup.mjs `rendered`): the first commit showing all three home reads. */
+function useHomeDataMark(loaded: boolean): void {
+	useEffect(() => {
+		if (loaded && !performance.getEntriesByName("lh:home-data").length) performance.mark("lh:home-data");
+	}, [loaded]);
+}
+
 /** The quiet centered summary — a pure body (props in, markup out) so
  * the render suite can pin it statically. Very quiet by owner ruling:
  * muted small text, no cards, no chrome. */
@@ -97,7 +104,8 @@ export function MinimalHome({
 }) {
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
-	const [chats, setChats] = useState<ChatSummary[] | null>(null);
+	const [chats, setChats] = useState<ChatSummary[]>([]);
+	const [chatsLoaded, setChatsLoaded] = useState(false);
 	const [chainsOpen, setChainsOpen] = useState(false);
 
 	const readState = useCallback(() => {
@@ -111,7 +119,7 @@ export function MinimalHome({
 			.catch(() => {});
 		earlyFetch("/api/chats")
 			.then((res) => res.json() as Promise<{ chats: ChatSummary[] }>)
-			.then((body) => setChats(body.chats))
+			.then((body) => { setChats(body.chats); setChatsLoaded(true); })
 			.catch(() => {});
 	}, []);
 	useEffect(() => {
@@ -130,13 +138,9 @@ export function MinimalHome({
 	const notesImport = useNotesImport({ onFinish: readState });
 	const { importing, onImportFiles } = notesImport;
 
-	const teachSessions = chats?.filter((c) => c.kind === "teach").length ?? 0;
-	const practiceSessions = chats?.filter((c) => c.kind === "practice").length ?? 0;
-	// Start-up benchmark marker (scripts/bench-startup.mjs `rendered`): the first commit showing all three reads.
-	const loaded = snapshot !== null && costs !== null && chats !== null;
-	useEffect(() => {
-		if (loaded && !performance.getEntriesByName("lh:home-data").length) performance.mark("lh:home-data");
-	}, [loaded]);
+	const teachSessions = chats.filter((c) => c.kind === "teach").length;
+	const practiceSessions = chats.filter((c) => c.kind === "practice").length;
+	useHomeDataMark(snapshot !== null && costs !== null && chatsLoaded);
 
 	return (
 		<div className="relative h-full">
