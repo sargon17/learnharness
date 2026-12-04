@@ -63,3 +63,12 @@ describe("SPA serving", () => {
 		assert.equal((await get("/index.html")).headers.get("content-type"), "text/html; charset=utf-8");
 	});
 });
+
+describe("server flags", () => {
+	it("reads -H/-p in both spellings and falls back otherwise", async () => {
+		const { flag } = await import("../src/http/args.ts");
+		assert.equal(flag(["-H", "--hostname"], "localhost", ["-H", "0.0.0.0"]), "0.0.0.0");
+		assert.equal(flag(["-p", "--port"], "3000", ["--port=4000"]), "4000");
+		assert.equal(flag(["-p", "--port"], "3000", []), "3000");
+	});
+});

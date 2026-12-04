@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { compile } from "tailwindcss";
 
 const require = createRequire(import.meta.url);
-const stylesheet = fileURLToPath(new URL("../app/globals.css", import.meta.url));
+const stylesheet = fileURLToPath(new URL("../client/globals.css", import.meta.url));
 let css: string;
 
 before(async () => {
