@@ -16,6 +16,11 @@ import { ROOT } from "../../config.ts";
 import { runServerStartup } from "../server/startup.ts";
 import { createApp } from "./app.ts";
 import { listenArgs, loadDotEnv } from "./args.ts";
+import { routes } from "./routes.ts";
+
+/** What the home page reads on launch (the route table's patterns). */
+const FIRST_READS = new Set(["/api/settings", "/api/graph", "/api/graph/costs", "/api/graph/sources", "/api/graph/status",
+	"/api/graph/render-settings", "/api/chats", "/api/models", "/api/themes", "/api/plugins", "/api/activity", "/api/stt/token", "/api/events"]);
 
 loadDotEnv(ROOT, "production");
 const args = listenArgs();
@@ -32,6 +37,9 @@ const server = serve({ fetch: createApp({ spa }).fetch, port, hostname }, (info)
 	console.log(`[lh-server] listening on http://${info.address.includes(":") ? `[${info.address}]` : info.address}:${info.port}`);
 	// The desktop shell (PORT=0) forwards /api here once it hears the port.
 	process.send?.({ channel: "lh:server", op: "listening", port: info.port });
+	// The window's first reads arrive while its bundle still evaluates: load
+	// their route modules in that idle time, not on the first request.
+	for (const entry of routes) if (FIRST_READS.has(entry.pattern)) entry.load().catch(() => {});
 });
 
 // main.cjs stops the child with SIGTERM. The default would skip process "exit"
