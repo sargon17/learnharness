@@ -1,7 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { onWebSubscriptionPacket, webSubscriptionRequest, webSubscriptionsEnabled } from "./subscription-runtime.ts";
 import type { ChatGPTStatus } from "../core/contracts/chatgpt.ts";
-import type { AdmissionScope, NoDispatchKind } from "./chatgpt-request-cycle.ts";
+import type { AdmissionScope, NoDispatchKind } from "./subscription-request-cycle.ts";
 export type { ChatGPTStatus } from "../core/contracts/chatgpt.ts";
 export interface Stamp { epoch: number; authorityRevision: number; revision: number }
 interface StatusValue extends Stamp { status: ChatGPTStatus }

@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { piModels, piEngineForSpec, APP_IDENTITY } from "../src/agent/models.ts";
 import { refreshChatGPTModels, chatGPTScopeCurrent } from "../src/agent/chatgpt-bridge.ts";
-import { ChatGPTRequestCycle } from "../src/agent/chatgpt-request-cycle.ts";
+import { SubscriptionRequestCycle } from "../src/agent/subscription-request-cycle.ts";
 import { createTeacherAgent } from "../src/agent/teacher-agent.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -82,7 +82,7 @@ async function nativeRun(where: typeof cut, staged: boolean, withLearner = true,
  let restored = 0, committed = 0, usage = 0, settled = 0, executed = 0, handedLate = false;
  let final: AgentMessage[] = [];
  let resolve!: () => void; const finished = new Promise<void>((done) => { resolve = done; });
- const cycle = new ChatGPTRequestCycle({ initialMessages: messages, staged: staged ? [marker] : undefined, foregroundOwed: !staged, purpose, scopeCurrent: chatGPTScopeCurrent,
+ const cycle = new SubscriptionRequestCycle({ initialMessages: messages, staged: staged ? [marker] : undefined, foregroundOwed: !staged, purpose, scopeCurrent: chatGPTScopeCurrent,
   commitStaged: () => { if (commitThrows) throw new Error("scratch durable write failure"); committed++; },
   restoreAutomatic: (ids, retained) => { restored++; assert(ids.has(marker.id)); assert(!retained.has(marker.id)); agent.clearSteeringQueue(); },
  });
