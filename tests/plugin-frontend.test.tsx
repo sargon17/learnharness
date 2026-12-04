@@ -1,11 +1,10 @@
 import React, { act } from "react";
 (globalThis as Record<string, unknown>).React = React;
+import { RouterContext, PathnameContext } from "../components/navigation.tsx";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot } from "react-dom/client";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
-import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime.js";
 import { parseHTML } from "linkedom";
 import { readFile } from "node:fs/promises";
 import { PluginFrontendManager, pluginAssetUrl, pluginViewPath, type PluginHost } from "../components/plugin-manager.ts";
@@ -614,7 +613,7 @@ describe("plugin frontend surface and native importer", () => {
 			activeSources++;
 			return { close() { activeSources--; }, onOpen() {}, onEvent(name, callback) { frames.set(name, callback); } };
 		};
-		const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+		const router = { push() {} };
 		const root = createRoot(document.querySelector("#root")!);
 		const button = (text: string) => {
 			const result = [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent === text);
@@ -622,7 +621,7 @@ describe("plugin frontend surface and native importer", () => {
 		};
 		const click = async (element: HTMLElement) => { await act(async () => { element.dispatchEvent(new dom.window.Event("click", { bubbles: true })); }); };
 		try {
-			await act(async () => { root.render(<React.StrictMode><AppRouterContext.Provider value={router}><PathnameContext.Provider value="/plugins/fixture/overview"><ServerEventsProvider connect={connect}><PluginsProvider><SettingsDialogBody initialSection="plugins" onClose={() => {}} /></PluginsProvider></ServerEventsProvider></PathnameContext.Provider></AppRouterContext.Provider></React.StrictMode>); });
+			await act(async () => { root.render(<React.StrictMode><RouterContext.Provider value={router}><PathnameContext.Provider value="/plugins/fixture/overview"><ServerEventsProvider connect={connect}><PluginsProvider><SettingsDialogBody initialSection="plugins" onClose={() => {}} /></PluginsProvider></ServerEventsProvider></PathnameContext.Provider></RouterContext.Provider></React.StrictMode>); });
 			assert.equal(activated, 1); assert.equal(activeSources, 1); assert.equal(settingsMounts, 0);
 			assert.ok(document.body.textContent?.includes("/fixture/writable/plugins"));
 			const ids = [...document.querySelectorAll('[data-testid]')].map(node => node.getAttribute("data-testid"));

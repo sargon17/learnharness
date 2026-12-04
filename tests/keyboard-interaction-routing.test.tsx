@@ -2,7 +2,7 @@ import React, { act, useCallback, useRef } from "react";
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
 import { createRoot, type Root } from "react-dom/client";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { RouterContext } from "../components/navigation.tsx";
 import { KeyboardShortcuts } from "../components/keyboard-shortcuts.tsx";
 import { formatBinding } from "../src/core/keyboard.ts";
 import { parseHTML } from "linkedom";
@@ -76,8 +76,8 @@ function fixture() {
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; cleanup?.(); cleanup = undefined; });
 const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)!;
 function Shortcuts() {
-	const router = { bfcacheId: "keyboard-fixture", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
-	return <AppRouterContext.Provider value={router}><KeyboardShortcuts /></AppRouterContext.Provider>;
+	const router = { push() {} };
+	return <RouterContext.Provider value={router}><KeyboardShortcuts /></RouterContext.Provider>;
 }
 
 it("one Escape closes only the cheat sheet's original owner and cannot reach abort fallback until the next event", async () => {

@@ -7,7 +7,7 @@ import path from "node:path";
 import { parseHTML } from "linkedom";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { RouterContext } from "../components/navigation.tsx";
 import { installModalDom } from "./modal-dom.ts";
 import type { GraphSnapshot, SourceDirectory } from "../src/core/index.ts";
 import type { PluginKnowledgePickerProps, PluginWidgetHandle } from "../src/core/plugin-ui.ts";
@@ -101,7 +101,7 @@ async function fixture(options: { strict?: boolean; activity?: boolean; withSess
 		surfaceTarget = usePageSurfaceBoundary({ active: true, viewKey: "fixture", bodyRef: body });
 		return <>{options.withKeyboard && <KeyboardShortcuts />}{createPortal(<SurfaceRegion target={surfaceTarget} />, body.current!)}</>;
 	}
-	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+	const router = { push() {} };
 	function Host() {
 		const [dialog, setDialog] = useState(false);
 		showDialog = () => setDialog(true);
@@ -112,7 +112,7 @@ async function fixture(options: { strict?: boolean; activity?: boolean; withSess
 				<DeleteSourceDialog open={dialog} sources={[]} folders={[]} onDelete={async () => {}} onClose={() => { dialogClosed++; setDialog(false); }} />
 			</>;
 		const settingsBody = options.withSettings ? <SettingsDialogProvider>{body}</SettingsDialogProvider> : body;
-		return <AppRouterContext.Provider value={router}><ServerEventsProvider connect={connect}><HostContentRootContext.Provider value={options.missingPane ? null : content}><HostRouteLifetimeContext.Provider value={{ pathname: "/fixture", signal: routeLifetime.signal }}>{options.missingProvider ? settingsBody : <InteractionLayersProvider>{settingsBody}</InteractionLayersProvider>}</HostRouteLifetimeContext.Provider></HostContentRootContext.Provider></ServerEventsProvider></AppRouterContext.Provider>;
+		return <RouterContext.Provider value={router}><ServerEventsProvider connect={connect}><HostContentRootContext.Provider value={options.missingPane ? null : content}><HostRouteLifetimeContext.Provider value={{ pathname: "/fixture", signal: routeLifetime.signal }}>{options.missingProvider ? settingsBody : <InteractionLayersProvider>{settingsBody}</InteractionLayersProvider>}</HostRouteLifetimeContext.Provider></HostContentRootContext.Provider></ServerEventsProvider></RouterContext.Provider>;
 	}
 	let hidden = false;
 	const hostTree = () => {

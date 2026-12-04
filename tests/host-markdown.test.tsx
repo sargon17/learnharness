@@ -1,13 +1,12 @@
 import React, { act, type ReactNode } from "react";
 (globalThis as Record<string, unknown>).React = React;
+import { RouterContext, PathnameContext } from "../components/navigation.tsx";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { code, type HighlightResult } from "@streamdown/code";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
-import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime.js";
 import { HostMarkdown } from "../components/host-markdown.tsx";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { MermaidError } from "../components/mermaid-error.tsx";
@@ -49,12 +48,12 @@ async function fixture(frontend?: PluginFrontendModule) {
 		importModule: async () => frontend, pathname: () => "/", navigate() {},
 	}) : null;
 	if (owner) window.__lhPluginWindow = owner;
-	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+	const router = { push() {} };
 	const connect = (): NotifySource => ({ close() {}, onOpen() {}, onEvent() {} });
 	return {
 		async render(children: ReactNode) {
 			await act(async () => root.render(<InteractionLayersProvider>{owner
-				? <AppRouterContext.Provider value={router}><PathnameContext.Provider value="/"><ServerEventsProvider connect={connect}><PluginsProvider>{children}</PluginsProvider></ServerEventsProvider></PathnameContext.Provider></AppRouterContext.Provider>
+				? <RouterContext.Provider value={router}><PathnameContext.Provider value="/"><ServerEventsProvider connect={connect}><PluginsProvider>{children}</PluginsProvider></ServerEventsProvider></PathnameContext.Provider></RouterContext.Provider>
 				: children}</InteractionLayersProvider>));
 		},
 		async close() {
