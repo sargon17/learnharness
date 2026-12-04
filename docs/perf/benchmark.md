@@ -76,7 +76,10 @@ Same machine and setup as the baseline. Each row runs the old and the new build 
 | --- | --- | --- | --- |
 | Stable port 43127 (`SERVER_PORT` in `electron/main.cjs`) | 2435 → 2425 | 2427 → 2244 | 2416 → 2200 (−216 ms, −9%) |
 | Next.js → Hono server + Vite SPA (8 launches per mode) | 2764 → 1544 (−1220 ms, −44%) | 2583 → 1550 (−1033 ms, −40%) | — |
+| Server bundle esbuild → Rolldown with route chunks (8 launches per mode) | 1513 → 1450 (−63 ms, −4%) | 1492 → 1417 (−75 ms, −5%) | — |
 
 Stable port: the page `load` of `repeat` launches 3–5 drops from about 2170 ms to about 1955 ms. Launch 2 shows no gain yet. `serverUp` does not change, so the 1.4 s server start is still the largest cost.
 
 Hono + Vite SPA: `serverUp` drops from 1827 ms to 943 ms, page `load` from about 2400/2170 ms (cold/repeat) to about 1340 ms, RSS from about 1040 MB to about 960 MB, and `dist/linux-unpacked` from 497 MB to 444 MB. The machine was loaded during this run (load average up to 18), so single launches on both sides were outliers; an earlier 5-launch run on a quieter machine gave the same picture (2736 → 1675 cold, 2530 → 1662 repeat). Unlike Next, the SPA's `repeat` launches are no faster than `cold`; why the code cache gives no gain there is not yet investigated.
+
+Rolldown with route chunks: `serverUp` drops from 913 ms to 738 ms (cold) and from 912 ms to 704 ms (repeat), and page `load` from about 1300 ms to about 1100 ms. The server entry is 79 KB instead of 4.84 MB, with 67 chunks that load on first use; all server JavaScript is 3.69 MB instead of 4.84 MB. Most of the boot saving moves to the first API calls, which now load their route chunks: the gap from `load` to `dataShown` grows from about 200 ms to about 345 ms. Machine quiet (load average about 2).

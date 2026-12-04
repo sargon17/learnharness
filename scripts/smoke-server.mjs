@@ -7,7 +7,7 @@
  * tracer) this smoke caught two real defects nothing else saw: packages
  * stripped to bare package.jsons — every route answered 500 with
  * ERR_MODULE_NOT_FOUND — and the dev auth.json (BYOK keys) shipping inside
- * the bundle. The same classes of failure exist for the esbuild payload. It runs
+ * the bundle. The same classes of failure exist for the bundled payload. It runs
  * between build-server.mjs and electron-builder so a broken payload fails
  * in seconds, not after a full packaging pass.
  *

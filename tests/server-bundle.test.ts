@@ -61,7 +61,7 @@ describe("server bundle", () => {
 	it("leaves only declared externals as imports, and every one is in the closure", async () => {
 		const directory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-bundle-test-"));
 		try {
-			const { externals } = await bundleServer({ root, outfile: path.join(directory, "server.mjs") });
+			const { externals } = await bundleServer({ root, outdir: directory });
 			assert.ok(externals.length > 0);
 			for (const name of externals) {
 				assert.ok(EXTERNAL_PACKAGES.includes(name), `undeclared external import: ${name} (add it to EXTERNAL_PACKAGES or bundle it)`);
@@ -71,12 +71,15 @@ describe("server bundle", () => {
 			for (const name of ["@earendil-works/pi-ai", "pdfjs-dist", "@napi-rs/canvas", "@silvia-odwyer/photon-node", "@resvg/resvg-js", "puppeteer-core", "undici", "linkedom"]) {
 				assert.ok(externals.includes(name), `${name} is expected to stay external`);
 			}
-			const text = fs.readFileSync(path.join(directory, "server.mjs"), "utf8");
+			const outputs = fs.readdirSync(directory).filter((name) => name.endsWith(".mjs"));
+			assert.ok(outputs.includes("server.mjs"));
+			assert.ok(outputs.length > 1, "lazy routes are split out of the entry");
+			const text = outputs.map((name) => fs.readFileSync(path.join(directory, name), "utf8")).join("\n");
 			assert.ok(!/from "next[/"]/.test(text), "no Next.js module in the bundle");
 			// electron/main.cjs spawns the server without a macOS title-guard preload: that is only
 			// safe while nothing in the payload assigns process.title (Next did; its native setter
 			// registered the Node-mode backend as a foreground app).
-			assert.equal(/process\.title\s*=[^=]/.test(text), false, "server.mjs assigns process.title");
+			assert.equal(/process\.title\s*=[^=]/.test(text), false, "the server bundle assigns process.title");
 			const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 				const full = path.join(dir, entry.name);
 				return entry.isDirectory() ? walk(full) : /\.(c|m)?js$/.test(entry.name) ? [full] : [];

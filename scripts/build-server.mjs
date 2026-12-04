@@ -6,7 +6,7 @@
  * Its layout mirrors the repository root, because the server anchors runtime
  * files at config.ts's ROOT and at the working directory:
  *
- *   server.mjs                       esbuild bundle of src/http/server.ts
+ *   server.mjs, server-chunk-*.mjs   Rolldown bundle of src/http/server.ts (lazy routes split)
  *   dist-client/                     the Vite build (run `npm run build` first)
  *   src/agent/prompts/**, system-prompt.md      read from disk per turn
  *   src/agent/image-processing/*.mjs, LICENSE   unbundled worker threads
@@ -84,11 +84,11 @@ export function assertSafePayload(standalone) {
 
 /**
  * @param {{ root?: string, bundle?: (standalone: string) => Promise<{ externals: string[] }> | { externals: string[] } }} [options]
- *   `bundle` is the seam tests replace: it must write server.mjs and report the
+ *   `bundle` is the seam tests replace: it must write server.mjs (and its chunks) and report the
  *   packages whose dependency closure the payload carries (the real bundler
  *   always includes the EXTERNAL_PACKAGES list).
  */
-export async function buildServer({ root = path.resolve(import.meta.dirname, ".."), bundle = (standalone) => bundleServer({ root, outfile: path.join(standalone, "server.mjs") }) } = {}) {
+export async function buildServer({ root = path.resolve(import.meta.dirname, ".."), bundle = (standalone) => bundleServer({ root, outdir: standalone }) } = {}) {
 	const standalone = path.join(root, "dist-server", "standalone");
 	if (!exists(path.join(root, "dist-client", "index.html"))) refuse("dist-client/index.html missing — run `npm run build` first (the Vite client build).");
 
