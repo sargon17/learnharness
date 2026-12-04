@@ -47,7 +47,7 @@ function ErrorView({ error }: { error: unknown }) {
 // when a load outlasts defaultPendingMs, so a warm local load never flashes it.
 const PendingView = () => <Centered>Loading…</Centered>;
 
-const rootRoute = createRootRoute({ component: RootLayout, notFoundComponent: NotFoundView });
+const rootRoute = createRootRoute({ component: RootLayout });
 
 // force-dynamic parity: every visit reads fresh state (gcTime 0 = no cached match to paint first).
 const fresh = { gcTime: 0, staleTime: 0 } as const;
@@ -77,7 +77,6 @@ const newChatRoute = createRoute({
 const chatRoute = createRoute({
 	...fresh, getParentRoute: () => rootRoute, path: "/chat/$id", loader: ({ params }) => loadChat(params.id),
 	validateSearch: (search: Record<string, unknown>) => ({ ...(text(search.prompt) !== undefined && { prompt: text(search.prompt)! }) }),
-	notFoundComponent: NotFoundView,
 	component: function ChatPage() {
 		const chat = chatRoute.useLoaderData();
 		const { prompt } = chatRoute.useSearch();
@@ -119,9 +118,9 @@ const routeTree = rootRoute.addChildren([homeRoute, newChatRoute, chatRoute, plu
 
 export const router = createRouter({
 	routeTree, parseSearch, stringifySearch,
+	// defaultPendingMinMs 0: TanStack's own default holds the pending view for 500ms.
 	defaultPendingMs: 1000, defaultPendingMinMs: 0, defaultPendingComponent: PendingView,
 	defaultErrorComponent: ErrorView, defaultNotFoundComponent: NotFoundView,
-	defaultPreload: false, scrollRestoration: false,
 });
 
 declare module "@tanstack/react-router" {
