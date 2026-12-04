@@ -146,7 +146,7 @@ if (process.argv.includes("--browser-service")) {
 				win.focus();
 			}
 		});
-		main();
+		process.nextTick(main); // after this module's top level: main uses state declared below
 	}
 }
 
@@ -721,31 +721,15 @@ async function main() {
 	process.on("exit", killServer);
 	process.on("SIGHUP", killServer);
 
-	// Packaged: load the SPA module while Electron starts. config.ts reads the
-	// data dir at import; it is the one the server child gets.
-	let serveSpa;
-	if (!process.env.LH_DEV_URL) {
-		process.env.LH_DATA_DIR = DATA_DIR();
-		serveSpa = import(pathToFileURL(shellEntry()).href).then((shell) => shell.serveSpa);
-		serveSpa.catch(() => {}); // logged per request (startFront)
-	}
-
-	await app.whenReady();
-
-	// Read the same record/custom theme the server uses before constructing
-	// any native window, including the external development shell.
-	appearance = readAppearance(serverDataDir({
-		devUrl: process.env.LH_DEV_URL, env: process.env,
-		packagedDataDir: DATA_DIR(), repoRoot: path.join(__dirname, ".."),
-	}));
-	nativeTheme.themeSource = themeSourceFor(appearance.mode);
-
-	// Dev mode: point at a running `npm run dev` server (LH_DEV_URL) — no
-	// spawn, no packaging, Vite HMR. The rest of this shell still applies
-	// (guards, menu, single instance).
+	// Packaged: the server child, the SPA module and the app origin start
+	// while Electron itself starts (none needs app-ready). config.ts reads
+	// the data dir at import; it is the one the server child gets.
 	const devUrl = process.env.LH_DEV_URL;
 	let url = devUrl;
 	if (!devUrl) {
+		process.env.LH_DATA_DIR = DATA_DIR();
+		const serveSpa = import(pathToFileURL(shellEntry()).href).then((shell) => shell.serveSpa);
+		serveSpa.catch(() => {}); // logged per request (startFront)
 		desktopAPISecret = randomBytes(32).toString("hex");
 		chatgpt = createChatGPT({
 			store: fileStore(path.join(app.getPath("userData"), "chatgpt-credentials.json")),
@@ -769,12 +753,28 @@ async function main() {
 		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
 		await startServer(0);
 		url = await startFront(serveSpa);
+		serverPort.then((port) => log(`server up: ${url} (server port ${port})`), (err) => log(`server failed: ${err.message}`));
+	}
+
+	await app.whenReady();
+
+	// Read the same record/custom theme the server uses before constructing
+	// any native window, including the external development shell.
+	appearance = readAppearance(serverDataDir({
+		devUrl: process.env.LH_DEV_URL, env: process.env,
+		packagedDataDir: DATA_DIR(), repoRoot: path.join(__dirname, ".."),
+	}));
+	nativeTheme.themeSource = themeSourceFor(appearance.mode);
+
+	// Dev mode: point at a running `npm run dev` server (LH_DEV_URL) — no
+	// spawn, no packaging, Vite HMR. The rest of this shell still applies
+	// (guards, menu, single instance).
+	if (!devUrl) {
 		const ownedOrigin = new URL(url).origin;
 		// All URLs, not only /api: remove the header again on external redirects.
 		session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["<all_urls>"] }, (details, callback) => {
 			callback({ requestHeaders: desktopAPIHeaders(details, ownedOrigin, desktopAPISecret, [...trustedAppWindows]) });
 		});
-		serverPort.then((port) => log(`server up: ${url} (server port ${port})`), (err) => log(`server failed: ${err.message}`));
 	} else {
 		log(`dev mode: ${devUrl} — waiting for server`);
 		const { waitForDevServer } = require("./dev-server-readiness.cjs");
