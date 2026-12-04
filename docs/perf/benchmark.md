@@ -61,4 +61,4 @@ Date 2026-12-04, commit `a762701`. Linux, AMD Ryzen 5 PRO 4650GE (12 threads), N
 | cold | 261 | 1620 | 1710 | 1758 | 1816 | 2151 | 2386 | 1038 |
 | repeat | 263 | 1633 | 1720 | 1762 | 1818 | 2134 | 2395 | 1022 |
 
-The five `repeat` launches (`dataShown`: 2382, 2448, 2395, 2385, 2429) show no clear cache effect on this machine. Reading the table: about 1.4 s passes between `serverSpawn` and `serverUp`, then about 0.7 s more until the home data is shown.
+The five `repeat` launches (`dataShown`: 2382, 2448, 2395, 2385, 2429) show no cache effect. This is expected today: the shell picks a new random port on every launch (`freePort()` in `electron/main.cjs`), so the page origin changes and Chromium's HTTP cache and V8 code cache never match a previous launch. The `repeat` rows should improve once the origin is stable. Reading the table: about 1.4 s passes between `serverSpawn` and `serverUp`, then about 0.7 s more until the home data is shown.
