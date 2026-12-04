@@ -1,63 +1,28 @@
 /**
- * bench-startup.mjs — startup timings for the real, packaged Electron app.
- *
- * Builds nothing. Prerequisite (produces dist/linux-unpacked):
- *   npm run build && node scripts/build-server.mjs && npx electron-builder --linux --dir
- *
- * Each launch spawns the app with an isolated --user-data-dir (a throwaway
- * dir under os.tmpdir(), never the real profile) and a free
- * --remote-debugging-port, then records milliseconds from spawn to:
- *   serverSpawn   the shell's "starting server:" log line
- *   serverUp      the shell's "server up:" log line
- *   navStart      the window's navigation start (performance.timeOrigin)
- *   htmlEnd       first HTML response end
- *   dcl, load     DOMContentLoaded and load event end
- *   dataShown     the last of /api/graph, /api/graph/costs, /api/chats finished
- * Page timings come from the page's Performance API read over CDP, so
- * attaching late loses nothing. Log lines are timed when they arrive on the
- * app's stdout. rssMB is main + all descendant processes after dataShown
- * (sum of RSS: shared pages count once per process).
- *
- * Modes: cold = fresh profile per launch; repeat = one profile reused across
- * the launches (cache effects show from launch 3).
- *
- * Usage:
- *   node scripts/bench-startup.mjs [--runs 5] [--mode cold|repeat|both]
- *     [--app <executable>] [--out <file.json>]
- * --app defaults to dist/linux-unpacked/learnharness; point it at another
- * build's executable to benchmark that (for example a macOS .app's
- * Contents/MacOS binary). The windows open on the current desktop session.
+ * bench-startup.mjs — startup timings for the packaged Electron app.
+ * Builds nothing. Options, columns and method: docs/perf/benchmark.md.
  */
 import { spawn, execFileSync } from "node:child_process";
-import { createRequire } from "node:module";
 import * as fs from "node:fs";
-import * as http from "node:http";
-import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { parseArgs } from "node:util";
+import puppeteer from "puppeteer-core";
 
-const puppeteer = createRequire(import.meta.url)("puppeteer-core");
 const ROOT = path.resolve(import.meta.dirname, "..");
 const TIMEOUT_MS = 60_000;
+const POLL_MS = 100;
+const TAIL_LINES = 20;
 const API_PATHS = ["/api/graph", "/api/graph/costs", "/api/chats"];
+const COLS = ["serverSpawn", "serverUp", "navStart", "htmlEnd", "dcl", "load", "dataShown", "rssMB"];
+const USAGE = "usage: bench-startup.mjs [--runs N] [--mode cold|repeat|both] [--app path] [--out file]";
 
-function arg(name, fallback) {
-	const i = process.argv.indexOf(`--${name}`);
-	return i === -1 ? fallback : process.argv[i + 1];
-}
-const RUNS = Number(arg("runs", "5"));
-const MODE = arg("mode", "both");
-const APP = path.resolve(arg("app", path.join(ROOT, "dist", "linux-unpacked", "learnharness")));
-const OUT = path.resolve(arg("out", path.join(ROOT, "dist", "bench-startup.json")));
+/** Live app processes and profile dirs, so an interrupt can clean up synchronously. */
+const liveChildren = new Set();
+const liveDirs = new Set();
 
-if (!Number.isInteger(RUNS) || RUNS < 1 || !["cold", "repeat", "both"].includes(MODE)) {
-	console.error("usage: bench-startup.mjs [--runs N] [--mode cold|repeat|both] [--app path] [--out file]");
-	process.exit(1);
-}
-if (!fs.existsSync(APP)) {
-	console.error(`[bench] app not found: ${APP}\nBuild it first: npm run build && node scripts/build-server.mjs && npx electron-builder --linux --dir`);
-	process.exit(1);
-}
+/** A launch-level failure (timeout, early exit, log format change): never retried. */
+class BenchError extends Error {}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (a) => {
@@ -67,31 +32,40 @@ const median = (a) => {
 	return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2;
 };
 
-function freePort() {
-	return new Promise((resolve, reject) => {
-		const s = net.createServer();
-		s.once("error", reject);
-		s.listen(0, "127.0.0.1", () => {
-			const { port } = s.address();
-			s.close(() => resolve(port));
-		});
-	});
-}
+const killGroup = (pid, sig) => {
+	try {
+		process.kill(-pid, sig);
+	} catch {
+		/* already gone */
+	}
+};
+const groupAlive = (pid) => {
+	try {
+		process.kill(-pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
+const rmDir = (dir) => {
+	try {
+		fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	} catch (e) {
+		console.error(`[bench] could not remove ${dir}: ${e.message}`);
+	}
+	liveDirs.delete(dir);
+};
+const mkProfile = () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lh-bench-"));
+	liveDirs.add(dir);
+	return dir;
+};
 
-function getJSON(url) {
-	return new Promise((resolve) => {
-		const req = http.get(url, (res) => {
-			let body = "";
-			res.on("data", (c) => (body += c));
-			res.on("end", () => {
-				try {
-					resolve(JSON.parse(body));
-				} catch {
-					resolve(null);
-				}
-			});
-		});
-		req.on("error", () => resolve(null));
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+	process.on(sig, () => {
+		for (const pid of liveChildren) killGroup(pid, "SIGKILL");
+		for (const dir of liveDirs) rmDir(dir);
+		process.exit(code);
 	});
 }
 
@@ -109,76 +83,128 @@ function treeRssMB(rootPid) {
 	return rows.filter(([pid]) => keep.has(pid)).reduce((n, [, , kb]) => n + kb, 0) / 1024;
 }
 
-async function until(fn, what) {
-	const end = Date.now() + TIMEOUT_MS;
-	for (;;) {
-		const v = await fn();
-		if (v) return v;
-		if (Date.now() > end) throw new Error(`timeout waiting for ${what}`);
-		await sleep(10);
+async function shutdown(pid) {
+	killGroup(pid, "SIGKILL");
+	for (let i = 0; i < 100; i++) {
+		if (!groupAlive(pid)) return;
+		await sleep(50);
 	}
+	throw new Error(`process group ${pid} still alive 5 s after SIGKILL`);
 }
 
-async function launch(profile) {
-	const debugPort = await freePort();
-	const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`];
+/** Spawn the app and measure one startup. Always kills the app before returning or throwing. */
+async function launch(app, profile) {
+	const env = { ...process.env };
+	delete env.LH_DEV_URL; // would switch the app to dev mode
+	const args = [`--user-data-dir=${profile}`, "--remote-debugging-port=0"];
 	const t0 = Date.now();
+	const deadline = t0 + TIMEOUT_MS;
 	// detached: own process group, so one kill reaches Chromium helpers and the server child.
-	const child = spawn(APP, args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
-	const lines = { spawned: null, serverSpawn: null, serverUp: null };
+	const child = spawn(app, args, { detached: true, stdio: ["ignore", "pipe", "pipe"], env });
+	liveChildren.add(child.pid);
+
+	const tail = [];
+	const lines = { serverSpawn: null, serverUp: null };
 	let url = null;
-	let exited = null;
-	child.on("exit", (code, signal) => (exited = `code=${code} signal=${signal}`));
-	let buf = "";
-	const onData = (chunk) => {
+	const exited = new Promise((resolve) => {
+		child.once("exit", (code, signal) => resolve(`app exited early (code=${code} signal=${signal})`));
+		child.once("error", (e) => resolve(`app failed to spawn: ${e.message}`));
+	});
+	const onLine = (line) => {
 		const now = Date.now();
-		buf += chunk.toString();
-		let nl;
-		while ((nl = buf.indexOf("\n")) !== -1) {
-			const line = buf.slice(0, nl);
-			buf = buf.slice(nl + 1);
-			if (line.includes("starting server:") && lines.serverSpawn == null) lines.serverSpawn = now - t0;
-			const m = line.match(/server up: (http:\/\/\S+)/);
-			if (m && lines.serverUp == null) {
-				lines.serverUp = now - t0;
-				url = m[1];
-			}
+		tail.push(line);
+		if (tail.length > TAIL_LINES) tail.shift();
+		if (line.includes("starting server:") && lines.serverSpawn == null) lines.serverSpawn = now - t0;
+		const m = line.match(/server up: (http:\/\/\S+)/);
+		if (m && lines.serverUp == null) {
+			lines.serverUp = now - t0;
+			url = m[1];
 		}
 	};
-	child.stdout.on("data", onData);
-	child.stderr.on("data", () => {});
+	for (const stream of [child.stdout, child.stderr]) {
+		let buf = "";
+		stream.on("data", (chunk) => {
+			buf += chunk.toString();
+			let nl;
+			while ((nl = buf.indexOf("\n")) !== -1) {
+				onLine(buf.slice(0, nl));
+				buf = buf.slice(nl + 1);
+			}
+		});
+	}
 
+	/** Race a promise against early exit and the launch deadline. */
+	const race = async (promise, what) => {
+		let timer;
+		const timeout = new Promise((_, reject) => {
+			timer = setTimeout(() => reject(new BenchError(`timeout waiting for ${what}`)), Math.max(0, deadline - Date.now()));
+		});
+		const early = exited.then((msg) => {
+			throw new BenchError(`${msg} while waiting for ${what}`);
+		});
+		try {
+			return await Promise.race([promise, timeout, early]);
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+	/** Poll fn until it returns a truthy value. Transient errors (e.g. destroyed context) are retried. */
+	const until = async (fn, what) => {
+		let lastErr = null;
+		for (;;) {
+			try {
+				const v = await race(Promise.resolve().then(fn), what);
+				if (v) return v;
+			} catch (e) {
+				if (e instanceof BenchError) {
+					if (lastErr && /^timeout/.test(e.message)) e.message += ` (last error: ${lastErr.message})`;
+					throw e;
+				}
+				lastErr = e;
+			}
+			await race(sleep(POLL_MS), what);
+		}
+	};
+
+	let result;
+	let failure = null;
 	try {
-		await until(() => url || (exited && Promise.reject(new Error(`app exited early: ${exited}`))), "server up log line");
+		await until(() => url, "server up log line");
+		if (lines.serverSpawn == null) throw new BenchError('saw "server up:" without "starting server:" (log format changed?)');
 		const origin = new URL(url).origin;
-		const target = await until(async () => {
-			const list = await getJSON(`http://127.0.0.1:${debugPort}/json/list`);
-			return list?.find((t) => t.type === "page" && t.url.startsWith(origin));
-		}, "window pointed at the server");
-		const browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}`, defaultViewport: null });
+		const portFile = path.join(profile, "DevToolsActivePort");
+		const debugPort = await until(() => {
+			const first = fs.readFileSync(portFile, "utf8").split("\n")[0].trim();
+			return /^\d+$/.test(first) ? first : null;
+		}, "DevToolsActivePort");
+		const browser = await until(
+			() => puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}`, defaultViewport: null }),
+			"puppeteer connect",
+		);
 		try {
 			const page = await until(async () => (await browser.pages()).find((p) => p.url().startsWith(origin)), "page handle");
-			const t = await until(async () => {
-				const r = await page.evaluate((paths) => {
-					const nav = performance.getEntriesByType("navigation")[0];
-					if (!nav || !nav.loadEventEnd) return null;
-					const res = performance.getEntriesByType("resource");
-					const api = paths.map((p) => res.filter((e) => new URL(e.name).pathname === p).map((e) => e.responseEnd));
-					if (api.some((a) => !a.length)) return null;
-					return {
-						origin: performance.timeOrigin,
-						htmlEnd: nav.responseEnd,
-						dcl: nav.domContentLoadedEventEnd,
-						load: nav.loadEventEnd,
-						dataShown: Math.max(...api.map((a) => Math.min(...a))),
-						resources: res.length,
-					};
-				}, API_PATHS);
-				return r;
-			}, "load and the three home API requests");
+			const t = await until(
+				() =>
+					page.evaluate((paths) => {
+						performance.setResourceTimingBufferSize(1000);
+						const nav = performance.getEntriesByType("navigation")[0];
+						if (!nav || !nav.loadEventEnd) return null;
+						const res = performance.getEntriesByType("resource");
+						const api = paths.map((p) => res.filter((e) => new URL(e.name).pathname === p).map((e) => e.responseEnd));
+						if (api.some((a) => !a.length)) return null;
+						return {
+							origin: performance.timeOrigin,
+							htmlEnd: nav.responseEnd,
+							dcl: nav.domContentLoadedEventEnd,
+							load: nav.loadEventEnd,
+							dataShown: Math.max(...api.map((a) => Math.min(...a))),
+						};
+					}, API_PATHS),
+				"load and the three home API requests",
+			);
 			const rssMB = treeRssMB(child.pid);
 			const rel = (ms) => +(t.origin + ms - t0).toFixed(1);
-			return {
+			result = {
 				serverSpawn: lines.serverSpawn,
 				serverUp: lines.serverUp,
 				navStart: rel(0),
@@ -187,84 +213,123 @@ async function launch(profile) {
 				load: rel(t.load),
 				dataShown: rel(t.dataShown),
 				rssMB: +rssMB.toFixed(0),
-				resourceEntries: t.resources,
 			};
 		} finally {
-			browser.disconnect();
-		}
-	} finally {
-		await shutdown(child);
-	}
-}
-
-async function shutdown(child) {
-	const alive = () => {
-		try {
-			process.kill(-child.pid, 0);
-			return true;
-		} catch {
-			return false;
-		}
-	};
-	for (const sig of ["SIGTERM", "SIGKILL"]) {
-		if (!alive()) break;
-		try {
-			process.kill(-child.pid, sig);
-		} catch {
-			/* gone */
-		}
-		for (let i = 0; i < 100 && alive(); i++) await sleep(50);
-	}
-}
-
-const mkProfile = () => fs.mkdtempSync(path.join(os.tmpdir(), "lh-bench-"));
-const COLS = ["serverSpawn", "serverUp", "navStart", "htmlEnd", "dcl", "load", "dataShown", "rssMB"];
-const results = {};
-
-for (const mode of MODE === "both" ? ["cold", "repeat"] : [MODE]) {
-	results[mode] = [];
-	let shared = mode === "repeat" ? mkProfile() : null;
-	try {
-		for (let i = 1; i <= RUNS; i++) {
-			const profile = shared ?? mkProfile();
 			try {
-				const r = await launch(profile);
-				results[mode].push({ run: i, ...r });
-				console.error(`[bench] ${mode} ${i}/${RUNS} dataShown=${r.dataShown}ms`);
+				await browser.disconnect();
+			} catch {
+				/* connection already gone */
+			}
+		}
+	} catch (e) {
+		failure = new Error(`${e.message}\n--- last ${tail.length} output lines ---\n${tail.join("\n")}`);
+	}
+	try {
+		await shutdown(child.pid);
+		liveChildren.delete(child.pid);
+	} catch (e) {
+		failure ??= e; // never mask the original error
+		console.error(`[bench] shutdown: ${e.message}`);
+	}
+	if (failure) throw failure;
+	return result;
+}
+
+async function main() {
+	let values;
+	try {
+		({ values } = parseArgs({
+			options: {
+				runs: { type: "string", default: "5" },
+				mode: { type: "string", default: "both" },
+				app: { type: "string", default: path.join(ROOT, "dist", "linux-unpacked", "learnharness") },
+				out: { type: "string", default: path.join(ROOT, "dist", "bench-startup.json") },
+			},
+			strict: true,
+			allowPositionals: false,
+		}));
+	} catch (e) {
+		console.error(`${e.message}\n${USAGE}`);
+		process.exit(1);
+	}
+	const runs = Number(values.runs);
+	const mode = values.mode;
+	const app = path.resolve(values.app);
+	const out = path.resolve(values.out);
+	if (!Number.isInteger(runs) || runs < 1 || !["cold", "repeat", "both"].includes(mode)) {
+		console.error(USAGE);
+		process.exit(1);
+	}
+	if (!fs.existsSync(app)) {
+		console.error(`[bench] app not found: ${app}\nBuild it first: npm run build && node scripts/build-server.mjs && npx electron-builder --linux --dir`);
+		process.exit(1);
+	}
+
+	// With "both", cold and repeat launches alternate so drift (thermals, file cache) hits both alike.
+	const plan = [];
+	for (let i = 1; i <= runs; i++) for (const m of mode === "both" ? ["cold", "repeat"] : [mode]) plan.push([m, i]);
+	const results = {};
+	for (const [m] of plan) results[m] = [];
+	let shared = null;
+	let failed = 0;
+	try {
+		for (const [m, i] of plan) {
+			let profile;
+			if (m === "repeat") profile = shared ??= mkProfile();
+			else profile = mkProfile();
+			try {
+				const r = await launch(app, profile);
+				results[m].push({ run: i, ...r });
+				console.error(`[bench] ${m} ${i}/${runs} dataShown=${r.dataShown}ms`);
+			} catch (e) {
+				failed++;
+				results[m].push({ run: i, error: e.message });
+				console.error(`[bench] ${m} ${i}/${runs} FAILED: ${e.message}`);
 			} finally {
-				if (!shared) fs.rmSync(profile, { recursive: true, force: true });
+				if (m === "cold") rmDir(profile);
 			}
 		}
 	} finally {
-		if (shared) fs.rmSync(shared, { recursive: true, force: true });
+		if (shared) rmDir(shared);
+	}
+
+	const summary = {};
+	const fmt = (v) => (v == null ? "-" : String(Math.round(v))).padStart(12);
+	console.log(`\nms from spawn (rssMB = main + children, MB). app: ${app}`);
+	for (const [m, rows] of Object.entries(results)) {
+		const ok = rows.filter((r) => !r.error);
+		summary[m] = Object.fromEntries(COLS.map((c) => [c, median(ok.map((r) => r[c]))]));
+		console.log(`\n${m}` + (m === "repeat" ? " (one profile, per launch)" : ""));
+		console.log(["run".padStart(8), ...COLS.map((c) => c.padStart(12))].join(""));
+		for (const r of rows) {
+			if (r.error) console.log(`${String(r.run).padStart(8)}  FAILED: ${r.error.split("\n")[0]}`);
+			else console.log([String(r.run).padStart(8), ...COLS.map((c) => fmt(r[c]))].join(""));
+		}
+		console.log(["median".padStart(8), ...COLS.map((c) => fmt(summary[m][c]))].join(""));
+	}
+
+	fs.mkdirSync(path.dirname(out), { recursive: true });
+	fs.writeFileSync(
+		out,
+		JSON.stringify(
+			{
+				date: new Date().toISOString(),
+				app,
+				runs,
+				failed,
+				machine: { platform: process.platform, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, node: process.version },
+				summary,
+				results,
+			},
+			null,
+			2,
+		),
+	);
+	console.log(`\nfull results: ${out}`);
+	if (failed) {
+		console.error(`[bench] ${failed} launch(es) failed`);
+		process.exitCode = 1;
 	}
 }
 
-const summary = {};
-const fmt = (v) => (v == null ? "-" : String(Math.round(v))).padStart(12);
-console.log(`\nms from spawn (rssMB = main + children, MB). app: ${APP}`);
-for (const [mode, rows] of Object.entries(results)) {
-	summary[mode] = Object.fromEntries(COLS.map((c) => [c, median(rows.map((r) => r[c]))]));
-	console.log(`\n${mode}` + (mode === "repeat" ? " (one profile, per launch)" : ""));
-	console.log(["run".padStart(8), ...COLS.map((c) => c.padStart(12))].join(""));
-	for (const r of rows) console.log([String(r.run).padStart(8), ...COLS.map((c) => fmt(r[c]))].join(""));
-	console.log(["median".padStart(8), ...COLS.map((c) => fmt(summary[mode][c]))].join(""));
-}
-
-fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(
-	OUT,
-	JSON.stringify(
-		{
-			date: new Date().toISOString(),
-			app: APP,
-			runs: RUNS,
-			machine: { platform: process.platform, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, node: process.version },
-			summary,
-			results,
-		},
-		null,
-		2,
-	),
-);
-console.log(`\nfull results: ${OUT}`);
+await main();

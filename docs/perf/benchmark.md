@@ -18,14 +18,18 @@ Options:
 - `--app <path>` — executable to launch (default `dist/linux-unpacked/learnharness`). Another build can be measured this way, for example the binary inside a macOS `.app` (`Contents/MacOS/LearnHarness`). Only Linux has been run so far.
 - `--out <file>` — full JSON results (default `dist/bench-startup.json`, which is git-ignored).
 
-Each launch uses a throwaway `--user-data-dir` under the OS temp dir and a free `--remote-debugging-port`. The app writes its data, auth file and logs under that directory, so your real profile is never touched. After each launch the script kills the app's process group (Chromium helpers and the server child) and deletes the profile.
+Each launch uses a throwaway `--user-data-dir` under the OS temp dir and `--remote-debugging-port=0`; the script reads the real port from `DevToolsActivePort` in that directory. The app's profile, data, auth file and logs are isolated in that directory, so your real profile is never touched. The server child inherits the rest of the shell environment (the script only removes `LH_DEV_URL`, which would switch the app to dev mode). After each launch the script SIGKILLs the app's process group (Chromium helpers and the server child), waits until it is gone, and deletes the profile. On Ctrl-C or SIGTERM it does the same for the running launch.
+
+A failed launch (early exit, timeout, changed log format) is recorded with its error and the last output lines, left out of the medians, and the script exits 1 after printing the tables and writing the JSON. A fresh profile must land on the home screen, or the three home API requests never appear and the launch times out.
 
 The app opens a real window on the current desktop session. `--ozone-platform=headless` crashes the app at window creation (segfault), so it is not supported.
 
 ## Modes
 
 - `cold` — a fresh profile for every launch: no HTTP cache, no storage.
-- `repeat` — one profile reused for all launches. Each launch is listed on its own, because cache effects show from the third launch.
+- `repeat` — one profile reused for all launches. Each launch is listed on its own, because cache effects would show from the later launches.
+
+With `--mode both` the launches alternate (cold 1, repeat 1, cold 2, ...), so drift in thermals or the OS file cache hits both modes alike.
 
 ## Columns
 
@@ -39,7 +43,7 @@ All values are milliseconds from the moment the script spawns the app. The table
 | `htmlEnd` | The first HTML response has ended. |
 | `dcl` | `DOMContentLoaded` event end. |
 | `load` | `load` event end. |
-| `dataShown` | The last of `/api/graph`, `/api/graph/costs` and `/api/chats` has finished (home screen data). |
+| `dataShown` | For each of `/api/graph`, `/api/graph/costs` and `/api/chats`, its earliest completed request; `dataShown` is the latest of those three (home screen data). |
 | `rssMB` | Sum of RSS of the app process and all its descendants, read after `dataShown`. |
 
 ## Method and limits
@@ -49,16 +53,17 @@ All values are milliseconds from the moment the script spawns the app. The table
 - `dataShown` is when the API responses finish (resource timing `responseEnd`), not when React paints the result.
 - `rssMB` adds RSS per process, so memory shared between Chromium processes counts more than once. Use it to compare runs, not as an absolute figure.
 - Runs are sequential on one machine. Other load, the GPU and the compositor change the numbers; compare only runs from the same machine in the same state.
+- The CDP port and the 100 ms poller are attached during measurement, so they add a little observer overhead.
 - The window is shown on screen, so compositor cost is included. The server child shares the app's environment, so it still reads `HOME`.
-- `repeat` reuses the profile directory only. The app, server and OS file cache are warm from launch 2 in both modes.
+- `repeat` reuses the profile directory only. The OS file cache is warm for every launch after the first in both modes; with `--mode both` the interleaving spreads that effect over both.
 
 ## Baseline
 
-Date 2026-12-04, commit `a762701`. Linux, AMD Ryzen 5 PRO 4650GE (12 threads), Node 22.23.3 (runs the script), Electron 44.9.3, Wayland session. 5 launches per mode, median of each column, milliseconds.
+Date 2026-12-04, commit `a762701` (measured with the interleaved, 100 ms-poll version of the script). Linux, AMD Ryzen 5 PRO 4650GE (12 threads), Node 22.23.3 (runs the script), Electron 44.9.3, Wayland session. 5 launches per mode, median of each column, milliseconds.
 
 | Mode | serverSpawn | serverUp | navStart | htmlEnd | dcl | load | dataShown | rssMB |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| cold | 261 | 1620 | 1710 | 1758 | 1816 | 2151 | 2386 | 1038 |
-| repeat | 263 | 1633 | 1720 | 1762 | 1818 | 2134 | 2395 | 1022 |
+| cold | 261 | 1620 | 1706 | 1750 | 1815 | 2138 | 2402 | 1037 |
+| repeat | 269 | 1654 | 1725 | 1768 | 1832 | 2154 | 2417 | 1020 |
 
-The five `repeat` launches (`dataShown`: 2382, 2448, 2395, 2385, 2429) show no cache effect. This is expected today: the shell picks a new random port on every launch (`freePort()` in `electron/main.cjs`), so the page origin changes and Chromium's HTTP cache and V8 code cache never match a previous launch. The `repeat` rows should improve once the origin is stable. Reading the table: about 1.4 s passes between `serverSpawn` and `serverUp`, then about 0.7 s more until the home data is shown.
+The five `repeat` launches (`dataShown`: 2469, 2395, 2417, 2363, 2464) show no cache effect. This is expected today: the shell picks a new random port on every launch (`freePort()` in `electron/main.cjs`), so the page origin changes and Chromium's HTTP cache and V8 code cache never match a previous launch. The `repeat` rows should improve once the origin is stable. Reading the table: about 1.4 s passes between `serverSpawn` and `serverUp`, then about 0.7 s more until the home data is shown.
