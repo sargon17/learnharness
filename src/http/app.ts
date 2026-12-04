@@ -1,0 +1,50 @@
+import { Hono } from "hono";
+import { apiAccessGate } from "./access.ts";
+import { compareSpecificity, extractParams, toHonoPath } from "./params.ts";
+import { routes as defaultRoutes, type RouteEntry } from "./routes.ts";
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
+type Handler = (request: Request, context: { params: Promise<Record<string, string | string[]>> }) => Response | Promise<Response>;
+
+export interface AppOptions {
+	routes?: readonly RouteEntry[];
+	env?: () => Record<string, string | undefined>;
+}
+
+/** Next's behaviour for a method the route file does not export: HEAD runs
+ * GET without a body, OPTIONS answers 204 with Allow, anything else is 405. */
+async function dispatch(entry: RouteEntry, request: Request): Promise<Response> {
+	const mod = await entry.load();
+	const handlers = mod as Partial<Record<string, Handler>>;
+	const method = request.method.toUpperCase();
+	const exported = METHODS.filter((m) => typeof handlers[m] === "function");
+	const allow = [...new Set([...exported, ...(exported.includes("GET") ? ["HEAD"] : []), "OPTIONS"])].join(", ");
+	let handler = handlers[method];
+	if (!handler && method === "HEAD") handler = handlers.GET;
+	if (!handler) {
+		return method === "OPTIONS"
+			? new Response(null, { status: 204, headers: { Allow: allow } })
+			: new Response(null, { status: 405, headers: { Allow: allow } });
+	}
+	const params = extractParams(entry.pattern, new URL(request.url).pathname);
+	if (!params) return new Response("Bad Request", { status: 400 });
+	const response = await handler(request, { params: Promise.resolve(params) });
+	if (method === "HEAD" && handlers.HEAD === undefined) {
+		void response.body?.cancel();
+		return new Response(null, { status: response.status, statusText: response.statusText, headers: response.headers });
+	}
+	return response;
+}
+
+export function createApp(options: AppOptions = {}): Hono {
+	const app = new Hono({ strict: false });
+	app.use("*", apiAccessGate(options.env));
+	const ordered = [...(options.routes ?? defaultRoutes)].sort((a, b) => compareSpecificity(a.pattern, b.pattern));
+	for (const entry of ordered) app.all(toHonoPath(entry.pattern), (c) => dispatch(entry, c.req.raw));
+	app.onError((error) => {
+		console.error("[http] unhandled route error:", error);
+		return new Response("Internal Server Error", { status: 500 });
+	});
+	app.notFound(() => new Response("Not Found", { status: 404 }));
+	return app;
+}

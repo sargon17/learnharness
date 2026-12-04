@@ -1,11 +1,8 @@
-/** Plugins use the documented per-server initialization hook. A plugin failure
- * must not prevent access to existing learning data or teaching/practice. */
+/** Next runs this once per server process; the Hono server calls the same
+ * startup work from src/http/server.ts. */
 export async function register() {
 	if (process.env.NEXT_RUNTIME === "nodejs") {
-		const { initializeModelCatalog } = await import("./src/server/remote-model-catalog.ts");
-		initializeModelCatalog();
-		const { initializePlugins } = await import("./src/server/plugins.ts");
-		try { await initializePlugins(); }
-		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
+		const { runServerStartup } = await import("./src/server/startup.ts");
+		await runServerStartup();
 	}
 }
