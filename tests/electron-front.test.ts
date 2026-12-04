@@ -123,3 +123,10 @@ describe("desktop front listener", { timeout: 5000 }, () => {
 		assert.ok(logged.some((line) => line.includes(`port ${taken} unavailable (EADDRINUSE)`)));
 	});
 });
+
+it("the front's page handler (src/http/shell.ts) refuses a rebound Host name", async () => {
+	const { serveSpa } = await import("../src/http/shell.ts");
+	const port = await listen(http.createServer(serveSpa));
+	assert.equal((await request(port, "/", { headers: { host: "attacker.example" } })).status, 403);
+	assert.notEqual((await request(port, "/", { headers: { host: `localhost:${port}` } })).status, 403);
+});
