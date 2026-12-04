@@ -17,7 +17,6 @@ import {
 	getChat,
 } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
 	let body: unknown;

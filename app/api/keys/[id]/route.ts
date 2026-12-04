@@ -20,7 +20,6 @@
  */
 import { AuthStorageError, isWritableAuthKey, deleteKey, saveKey } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 const STORAGE_ERROR = "Authorization storage is unavailable. No changes were saved.";
 

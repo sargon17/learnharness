@@ -48,7 +48,6 @@ import {
 	type SettingsBodyResult,
 } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 /** One parser, result type erased to the common envelope. */
 type AnySectionParser = (body: unknown) => SettingsBodyResult<unknown>;

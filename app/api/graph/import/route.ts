@@ -31,7 +31,6 @@ import {
 	type EmissionStats,
 } from "@/src/core";
 
-export const dynamic = "force-dynamic";
 
 interface ImportResult {
 	requestIndex: number;

@@ -8,7 +8,6 @@
 import { isBuiltinThemeId } from "@/src/core";
 import { readSettingsRecord, themeStore, writeSettingsRecord } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 export async function DELETE(_request: Request, ctx: { params: Promise<{ id: string }> }) {
 	const { id } = await ctx.params;

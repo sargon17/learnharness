@@ -1,6 +1,5 @@
 import { isTurnRunning, listJobs } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 /**
  * Job status endpoint (contracts.ts "THE ASYNC PROTOCOL" §4): the chat

@@ -1,7 +1,6 @@
 import { deleteFolderWithSessions, readOrganizationAction, SourceDeletionError, SourceOrganizationInputError } from "@/src/server";
 import { emit, type ChatDeleteMode } from "@/src/core";
 
-export const dynamic = "force-dynamic";
 
 /**
  * DELETE /api/graph/sources/folders/[id]?mode=preserve-graph|delete-nodes —
