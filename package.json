@@ -25,7 +25,7 @@
 		"plugins:build-core": "node scripts/build-core-plugins.mjs",
 		"desktop:dev": "concurrently -k \"npm run dev\" \"LH_DEV_URL=http://localhost:3000 electron .\"",
 		"dev:fresh": "bash scripts/dev-fresh.sh",
-		"desktop:dist": "rm -rf dist .next/standalone && npm run build && node scripts/smoke-provider-runtime.mjs && node scripts/build-server.mjs && node scripts/smoke-server.mjs && DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} APPLE_KEYCHAIN_PROFILE=LH_NOTARY APPLE_TEAM_ID=JS6XN22HY6 electron-builder --mac --arm64"
+		"desktop:dist": "rm -rf dist dist-client dist-server && npm run build && node scripts/build-server.mjs && node scripts/smoke-provider-runtime.mjs && node scripts/smoke-server.mjs && DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} APPLE_KEYCHAIN_PROFILE=LH_NOTARY APPLE_TEAM_ID=JS6XN22HY6 electron-builder --mac --arm64"
 	},
 	"dependencies": {
 		"@earendil-works/pi-agent-core": "1.7.0",
@@ -70,8 +70,6 @@
 		"micromark-extension-math": "3.1.0",
 		"motion": "^13.1.1",
 		"nanoid": "^6.0.1",
-		"next": "^16.4.6",
-		"next-themes": "^0.4.6",
 		"pdfjs-dist": "^6.3.289",
 		"pele": "1.13.0",
 		"puppeteer-core": "^25.8.0",
@@ -96,7 +94,6 @@
 		"katex": "$katex"
 	},
 	"devDependencies": {
-		"@next/eslint-plugin-next": "^16.4.6",
 		"@tailwindcss/postcss": "^4.3.3",
 		"@tailwindcss/vite": "4.3.3",
 		"@types/node": "^24.0.0",
@@ -107,6 +104,7 @@
 		"concurrently": "^10.0.5",
 		"electron": "^44.9.3",
 		"electron-builder": "26.16.1",
+		"esbuild": "^0.28.2",
 		"eslint": "^9.39.5",
 		"eslint-import-resolver-typescript": "^4.4.5",
 		"eslint-plugin-import": "^2.32.0",

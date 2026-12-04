@@ -15,7 +15,6 @@ export function SubmittedImages({ images }: { images?: readonly Readonly<ImageCo
 			const src = `data:${image.mimeType};base64,${image.data}`;
 			const preview = (
 				// Native accepted bytes have no remote optimization or re-encoding.
-				// eslint-disable-next-line @next/next/no-img-element
 				<img src={src} alt="Submitted image" draggable={false} className="block h-auto max-w-full opacity-100"
 					style={{ maxHeight: previewSize, maxWidth: `min(100%, ${previewSize})` }} />
 			);

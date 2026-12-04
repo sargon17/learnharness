@@ -16,7 +16,7 @@ export default defineConfig({
 			{ find: "node:crypto", replacement: path.join(import.meta.dirname, "client/shims/node-crypto.ts") },
 		],
 	},
-	// Public build metadata only (was next.config.ts `env`).
+	// Public build metadata only (build metadata for components/settings).
 	define: {
 		"process.env.LH_VERSION": JSON.stringify(pkg.version),
 		"process.env.LH_HOMEPAGE": JSON.stringify(pkg.homepage),
@@ -24,6 +24,6 @@ export default defineConfig({
 	build: { outDir: path.join(import.meta.dirname, "dist-client"), emptyOutDir: true, sourcemap: false },
 	server: {
 		// Server code, generated plugin packages and user data never reach the client graph.
-		watch: { ignored: ["**/data/**", "**/dist/**", "**/dist-client/**", "**/.next/**", "**/core-plugins/**", "**/.fresh-data/**", "**/src/{server,agent,store,http}/**", "**/app/api/**", "**/tests/**", "**/docs/**", "**/electron/**"] },
+		watch: { ignored: ["**/data/**", "**/dist/**", "**/dist-client/**", "**/dist-server/**", "**/core-plugins/**", "**/.fresh-data/**", "**/src/{server,agent,store,http}/**", "**/app/api/**", "**/tests/**", "**/docs/**", "**/electron/**"] },
 	},
 });

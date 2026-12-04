@@ -329,7 +329,7 @@ export function Chat({
 	const refreshPluginActions = useRef<(() => void) | null>(null);
 	// One stable object with `changed` from the start: React's development
 	// server renderer seals useRef objects, so adding `changed` to a ref later
-	// threw "object is not extensible" and every chat page 500ed under next dev.
+	// threw "object is not extensible" and every chat page 500ed under the dev server.
 	const [inputViewReader] = useState<SessionInputViewReader>(() => ({
 		current: null,
 		changed: () => { if (submissionMounted.current) refreshPluginActions.current?.(); },
@@ -2534,7 +2534,7 @@ export function DockOverlay({
 	const initialPendingRef = useRef(pendingId);
 	// Stable reader objects with `changed` from the start (React's development
 	// server renderer seals useRef objects, so assigning `changed` onto refs
-	// threw under next dev). `changed` forwards to the latest parent reader.
+	// threw under the dev server). `changed` forwards to the latest parent reader.
 	const parentViewReader = useRef(viewReader);
 	parentViewReader.current = viewReader;
 	const [nativeViewReader] = useState<ViewReaderRef<NativeQuestionViewState>>(() => ({ current: null, changed: () => parentViewReader.current?.changed?.() }));
