@@ -256,7 +256,6 @@ function startServer(port) {
 		});
 		serverPort.catch(() => {}); // each waiting request answers 503 itself
 		chatgptChild = attachChatGPTChild(child, chatgpt);
-		subscriptionChild = attachSubscriptionChild(child, subscriptions);
 		const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
 		child.stdout.on("data", fwd);
 		child.stderr.on("data", fwd);
@@ -727,9 +726,6 @@ async function main() {
 	const devUrl = process.env.LH_DEV_URL;
 	let url = devUrl;
 	if (!devUrl) {
-		process.env.LH_DATA_DIR = DATA_DIR();
-		const serveSpa = import(pathToFileURL(shellEntry()).href).then((shell) => shell.serveSpa);
-		serveSpa.catch(() => {}); // logged per request (startFront)
 		desktopAPISecret = randomBytes(32).toString("hex");
 		chatgpt = createChatGPT({
 			store: fileStore(path.join(app.getPath("userData"), "chatgpt-credentials.json")),
@@ -739,6 +735,12 @@ async function main() {
 				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:chatgpt:changed");
 			},
 		});
+		// The bridges await subscriptions.ready per request; the child need not wait.
+		log(`starting server: ${serverEntry()}`);
+		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
+		startServer(0);
+		// Created after the spawn: resolving its SDK costs main ~30 ms. Same
+		// tick as the spawn, so no child message can arrive before the bridge.
 		subscriptions = createSubscriptions({
 			directory: app.getPath("userData"),
 			loadSDK: () => loadSubscriptionSDK(path.dirname(serverEntry())),
@@ -748,10 +750,10 @@ async function main() {
 				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:subscriptions:changed");
 			},
 		});
-		// The bridges await subscriptions.ready per request; the child need not wait.
-		log(`starting server: ${serverEntry()}`);
-		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
-		await startServer(0);
+		subscriptionChild = attachSubscriptionChild(serverProcess, subscriptions);
+		process.env.LH_DATA_DIR = DATA_DIR();
+		const serveSpa = import(pathToFileURL(shellEntry()).href).then((shell) => shell.serveSpa);
+		serveSpa.catch(() => {}); // logged per request (startFront)
 		url = await startFront(serveSpa);
 		serverPort.then((port) => log(`server up: ${url} (server port ${port})`), (err) => log(`server failed: ${err.message}`));
 	}
