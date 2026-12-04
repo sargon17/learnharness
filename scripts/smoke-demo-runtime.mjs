@@ -72,7 +72,7 @@ async function importPayload(standalone) {
 		assert.ok(relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative),
 			`dependency escaped standalone payload: ${file}`);
 	};
-	const require = createRequire(path.join(root, "server.js"));
+	const require = createRequire(path.join(root, "server.mjs"));
 	const entry = require.resolve("puppeteer-core");
 	inside(entry); // require.resolve must not silently fall back to checkout node_modules.
 	const loaded = new Set();
@@ -261,7 +261,7 @@ async function main() {
 		assert.ok(args[index + 1] && !args[index + 1].startsWith("--"), `${name} requires a path`);
 		return path.resolve(args[index + 1]);
 	};
-	verifyDemoRuntime(value("--standalone", path.resolve(import.meta.dirname, "../.next/standalone")), value("--runtime", process.execPath), args.includes("--browser"));
+	verifyDemoRuntime(value("--standalone", path.resolve(import.meta.dirname, "../dist-server/standalone")), value("--runtime", process.execPath), args.includes("--browser"));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

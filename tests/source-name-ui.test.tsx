@@ -26,7 +26,6 @@ const originalFetch = globalThis.fetch;
 after(() => { globalThis.fetch = originalFetch; });
 
 function overlayDocument(onClose: () => void) {
-	// eslint-disable-next-line @next/next/no-head-element -- document-root React fixture, not a Next page
 	return <html><head /><body><InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>
 		<ChainTableOverlay open nodes={[]} chains={[]} sessions={{}} fileSources={{}} onClose={onClose} />
 	</ServerEventsProvider></InteractionLayersProvider></body></html>;

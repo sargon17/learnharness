@@ -53,7 +53,7 @@ describe("development server readiness", () => {
 	it("allows a cold route to compile without repeated requests, and accepts its development error page", async () => {
 		let respond!: () => void, started!: () => void, requests = 0;
 		const received = new Promise<void>(resolve => { started = resolve; });
-		await endpoint((_req, res) => { requests++; respond = () => { res.writeHead(500); res.end("Next development error overlay"); }; started(); }, async (url, idle) => {
+		await endpoint((_req, res) => { requests++; respond = () => { res.writeHead(500); res.end("Dev server error overlay"); }; started(); }, async (url, idle) => {
 			let ready = false;
 			const waiting = waitForDevServer(url, { timeoutMs: 2000, retryMs: 10 }).then(() => { ready = true; });
 			await received; await delay(40); assert.equal(ready, false); assert.equal(requests, 1);

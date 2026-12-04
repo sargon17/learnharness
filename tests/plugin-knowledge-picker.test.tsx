@@ -7,7 +7,7 @@ import path from "node:path";
 import { parseHTML } from "linkedom";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { RouterContext } from "../components/navigation.tsx";
 import { installModalDom } from "./modal-dom.ts";
 import type { GraphSnapshot, SourceDirectory } from "../src/core/index.ts";
 import type { PluginKnowledgePickerProps, PluginWidgetHandle } from "../src/core/plugin-ui.ts";
@@ -101,7 +101,7 @@ async function fixture(options: { strict?: boolean; activity?: boolean; withSess
 		surfaceTarget = usePageSurfaceBoundary({ active: true, viewKey: "fixture", bodyRef: body });
 		return <>{options.withKeyboard && <KeyboardShortcuts />}{createPortal(<SurfaceRegion target={surfaceTarget} />, body.current!)}</>;
 	}
-	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+	const router = { push() {} };
 	function Host() {
 		const [dialog, setDialog] = useState(false);
 		showDialog = () => setDialog(true);
@@ -112,7 +112,7 @@ async function fixture(options: { strict?: boolean; activity?: boolean; withSess
 				<DeleteSourceDialog open={dialog} sources={[]} folders={[]} onDelete={async () => {}} onClose={() => { dialogClosed++; setDialog(false); }} />
 			</>;
 		const settingsBody = options.withSettings ? <SettingsDialogProvider>{body}</SettingsDialogProvider> : body;
-		return <AppRouterContext.Provider value={router}><ServerEventsProvider connect={connect}><HostContentRootContext.Provider value={options.missingPane ? null : content}><HostRouteLifetimeContext.Provider value={{ pathname: "/fixture", signal: routeLifetime.signal }}>{options.missingProvider ? settingsBody : <InteractionLayersProvider>{settingsBody}</InteractionLayersProvider>}</HostRouteLifetimeContext.Provider></HostContentRootContext.Provider></ServerEventsProvider></AppRouterContext.Provider>;
+		return <RouterContext.Provider value={router}><ServerEventsProvider connect={connect}><HostContentRootContext.Provider value={options.missingPane ? null : content}><HostRouteLifetimeContext.Provider value={{ pathname: "/fixture", signal: routeLifetime.signal }}>{options.missingProvider ? settingsBody : <InteractionLayersProvider>{settingsBody}</InteractionLayersProvider>}</HostRouteLifetimeContext.Provider></HostContentRootContext.Provider></ServerEventsProvider></RouterContext.Provider>;
 	}
 	let hidden = false;
 	const hostTree = () => {
@@ -920,7 +920,7 @@ it("picker-only native clearance tracks real pane position through resize, scrol
 		left = 0; window.dispatchEvent(new f.dom.window.Event("scroll"));
 		assert.equal(header.style.getPropertyValue("--lh-header-left"), "0px");
 		assert.equal(header.querySelector('[aria-label="Open sidebar"]'), null);
-		const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+		const css = fs.readFileSync(new URL("../client/globals.css", import.meta.url), "utf8");
 		assert.match(css, /\[data-lh-platform="darwin"\] \.lh-native-window-clearance\s*\{\s*padding-left: calc\(0\.75rem \+ max\(0px, calc\(92px \/ var\(--lh-zoom\) - var\(--lh-header-left, 0px\)\)\)\);/);
 		assert.match(css, /--lh-wco-right: max\(0px, calc\(100vw - env\(titlebar-area-x, 0px\) - env\(titlebar-area-width, 100vw\)\)\);/);
 		assert.match(header.className, /lh-wco-gutter/, "Windows/Linux still use the existing CSS-coordinate right gutter");

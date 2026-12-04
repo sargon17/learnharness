@@ -3,12 +3,12 @@
  *
  * What this process is and is not:
  *   IS:  a thin launcher + security guard around the app's real server —
- *        `next build`'s standalone server.js (Next 16), spawned as a child
- *        on 127.0.0.1 with the BYOK auth file and the LH_DATA_DIR seam.
+ *        Hono server (the esbuild bundle server.mjs, serving the Vite-built
+ *        SPA and /api), spawned as a child on 127.0.0.1 with the BYOK auth file and the LH_DATA_DIR seam.
  *   NOT: a host for any app logic. Everything — teacher turns, extraction,
- *        the graph — runs in the Next server, unchanged.
+ *        the graph — runs in the Hono server.
  *
- * Pattern (fact-checked 2026-09-17 against current Electron 44 / Next 16
+ * Pattern (fact-checked 2026-09-17 against current Electron 44
  * docs — see .memory release-strategy + electron-wrapper notes):
  *   - spawn via process.execPath + ELECTRON_RUN_AS_NODE=1 (Electron's
  *     bundled Node 24; the runAsNode fuse must stay enabled);
@@ -69,11 +69,11 @@ function applyChrome(win) {
 
 /** The packaged standalone server (extraResources → Resources/server).
  *  In dev LH_DEV_URL short-circuits everything: no spawn, no packaging —
- *  the window points at the running `next dev` server (full HMR). */
+ *  the window points at the running `npm run dev` server (Vite HMR). */
 function serverEntry() {
-	// extraResources ships the whole .next payload under server/standalone/
-	// (copied from .next with an explicit filter — see electron-builder.yml).
-	return path.join(process.resourcesPath, "server", "standalone", "server.js");
+	// extraResources ships the staged payload (scripts/build-server.mjs →
+	// dist-server/standalone) under server/standalone/ — see electron-builder.yml.
+	return path.join(process.resourcesPath, "server", "standalone", "server.mjs");
 }
 
 // ─── Single instance: two instances would fight over the data dir ─────────
@@ -227,11 +227,10 @@ function startServer(port) {
 	return new Promise((resolve, reject) => {
 		const child = spawn(
 			process.execPath,
-			// Only the macOS backend needs this: Next's native title setter
-			// otherwise checks this Node-mode process in as a foreground app.
-			process.platform === "darwin"
-				? ["--require", path.join(process.resourcesPath, "server-title-guard.cjs"), serverEntry()]
-				: [serverEntry()],
+			// No preload: the bundle and its dependencies never assign
+			// process.title (tests/server-bundle.test.ts), so nothing here can
+			// check this Node-mode process in as a macOS foreground app.
+			[serverEntry()],
 			{
 				cwd: path.dirname(serverEntry()),
 				env: {
@@ -239,7 +238,7 @@ function startServer(port) {
 					ELECTRON_RUN_AS_NODE: "1",
 					NODE_ENV: "production",
 					PORT: String(port),
-					HOSTNAME: "127.0.0.1", // the server defaults to 0.0.0.0 — never
+					LH_HOST: "127.0.0.1", // loopback only, never all interfaces
 					LH_DATA_DIR: DATA_DIR(),
 					// The auth/keys store — the child reads AND writes this file itself
 					// (no env injection anymore: a spawn-time copy would shadow every
@@ -467,7 +466,7 @@ const ZOOM_LADDER = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
  *
  * Hard rules:
  *  - DEV NEVER UPDATES: !app.isPackaged skips the updater entirely — the
- *    dev world runs `next dev` and has no signed bundle.
+ *    dev world runs `npm run dev` and has no signed bundle.
  *  - THE UPDATER CAN NEVER TAKE THE APP DOWN: every event and check is
  *    caught and logged (feed down, disk full, bad signature — all just
  *    log lines; the app keeps working, update or no update).
@@ -699,8 +698,8 @@ async function main() {
 	}));
 	nativeTheme.themeSource = themeSourceFor(appearance.mode);
 
-	// Dev mode: point at a running `next dev` server (LH_DEV_URL) — no
-	// spawn, no packaging, full HMR. The rest of this shell still applies
+	// Dev mode: point at a running `npm run dev` server (LH_DEV_URL) — no
+	// spawn, no packaging, Vite HMR. The rest of this shell still applies
 	// (guards, menu, single instance).
 	const devUrl = process.env.LH_DEV_URL;
 	const url = devUrl ?? `http://127.0.0.1:${await freePort(SERVER_PORT)}`;
@@ -773,7 +772,7 @@ async function main() {
 	});
 
 	// The dev shell has no browser tabs. Only a one-use action on its own
-	// Next server may be resolved here; never accept an arbitrary external URL.
+	// server may be resolved here; never accept an arbitrary external URL.
 	ipcMain.handle("lh:subscriptions:web-browser", async (event, action) => {
 		if (!devUrl || !trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted development request.");
 		await openWebSubscriptionBrowser(action, new URL(url).origin, { openExternal: (target) => shell.openExternal(target) });

@@ -33,7 +33,6 @@ import {
 	writeSettingsRecord,
 } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 /** Re-join the catch-all segments into the mirror-layout path; null when
  *  the shape is invalid (traversal, wrong layout — the store re-guards). */

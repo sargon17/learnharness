@@ -34,7 +34,7 @@
    Mono chrome = JetBrains Mono; prose = Source Sans 3; titles = CMU Serif.
    Dark is the default variant (:root) and the `.dark` class on <html>.
    THEMES (theme wave, 2026-11-04): the active theme's colors land as
-   inline variables on <html> (app/layout.tsx first paint, then the
+   inline variables on <html> (src/http/spa.ts first paint, then the
    appearance provider), so these literals are the Default theme's —
    themeVars(DEFAULT_THEME) in src/core/themes.ts; tests/themes.test.ts
    pins the two equal. */
@@ -115,10 +115,18 @@
 	font-display: swap;
 }
 
+/* The self-hosted loading faces (@fontsource-variable, imported in
+   client/main.tsx): no runtime call to any font CDN. */
+:root {
+	--font-jetbrains: "JetBrains Mono Variable";
+	--font-sans3: "Source Sans 3 Variable";
+}
+
 @theme inline {
 	/* Chrome/code = JetBrains Mono; sans surfaces follow the reading font
-	   (Source Sans 3 by default). The loading-face variables attach in
-	   app/layout.tsx. Keep the sans alias pointed at the RUNTIME prose token,
+	   (Source Sans 3 by default). The loading-face variables are declared
+	   in :root above (@fontsource-variable faces, imported by client/main.tsx).
+	   Keep the sans alias pointed at the RUNTIME prose token,
 	   not the loading face, so font-sans also honors Appearance changes. */
 	--font-ui: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 	--font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;

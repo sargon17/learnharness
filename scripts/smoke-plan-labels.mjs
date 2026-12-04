@@ -4,7 +4,7 @@
  * Run: npm run build && node scripts/smoke-plan-labels.mjs [--out <dir>]
  * Focused font invalidation regressions: add --invalidation-only.
  *
- * - Starts `next start` on the existing production build (it never builds)
+ * - Starts the Hono server (`npm start`) on the existing Vite build (it never builds)
  *   with disposable copies of tests/fixtures/golden-data, plus one seeded chat
  *   whose 14-node plan carries hard titles (CJK, Korean, Arabic, emoji, long
  *   words, wide capitals). Stops only the server it started.
@@ -134,10 +134,10 @@ function seedData() {
 }
 
 async function startServer(data) {
-	if (!fs.existsSync(path.join(root, ".next", "BUILD_ID"))) throw new Error("No production build: run `npm run build` first.");
+	if (!fs.existsSync(path.join(root, "dist-client", "index.html"))) throw new Error("No production build: run `npm run build` first.");
 	const port = await freePort();
-	const env = { ...process.env, NODE_ENV: "production", LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1", NEXT_TELEMETRY_DISABLED: "1" };
-	server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+	const env = { ...process.env, NODE_ENV: "production", LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1" };
+	server = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/http/server.ts", "-H", "127.0.0.1", "-p", String(port)], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
 	server.stdout.on("data", (d) => (serverLogs += d));
 	server.stderr.on("data", (d) => (serverLogs += d));
 	const origin = `http://127.0.0.1:${port}`;

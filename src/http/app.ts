@@ -1,32 +1,34 @@
 import { Hono } from "hono";
 import { apiAccessGate } from "./access.ts";
 import { compareSpecificity, extractParams, toHonoPath } from "./params.ts";
-import { routes as defaultRoutes, type RouteEntry } from "./routes.ts";
+import { type Method, routes as defaultRoutes, type RouteEntry } from "./routes.ts";
+import { createSpaHandler, type SpaOptions } from "./spa.ts";
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
-type Handler = (request: Request, context: { params: Promise<Record<string, string | string[]>> }) => Response | Promise<Response>;
+const METHODS: readonly Method[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 export interface AppOptions {
 	routes?: readonly RouteEntry[];
 	env?: () => Record<string, string | undefined>;
+	/** Serve the built client (assets + index.html fallback for page routes). */
+	spa?: SpaOptions;
 }
 
 /** Next's behaviour for a method the route file does not export: HEAD runs
  * GET without a body, OPTIONS answers 204 with Allow, anything else is 405. */
 async function dispatch(entry: RouteEntry, request: Request): Promise<Response> {
-	const mod = await entry.load();
-	const handlers = mod as Partial<Record<string, Handler>>;
+	const handlers = await entry.load();
 	const method = request.method.toUpperCase();
 	const exported = METHODS.filter((m) => typeof handlers[m] === "function");
 	const allow = [...new Set([...exported, ...(exported.includes("GET") ? ["HEAD"] : []), "OPTIONS"])].join(", ");
-	let handler = handlers[method];
+	let handler = handlers[method as Method];
 	if (!handler && method === "HEAD") handler = handlers.GET;
 	if (!handler) {
 		return method === "OPTIONS"
 			? new Response(null, { status: 204, headers: { Allow: allow } })
 			: new Response(null, { status: 405, headers: { Allow: allow } });
 	}
-	const params = extractParams(entry.pattern, new URL(request.url).pathname);
+	// Hono matches a trailing slash (strict: false); Next redirected it. Serve it.
+	const params = extractParams(entry.pattern, new URL(request.url).pathname.replace(/(.)\/$/, "$1"));
 	if (!params) return new Response("Bad Request", { status: 400 });
 	const response = await handler(request, { params: Promise.resolve(params) });
 	if (method === "HEAD" && handlers.HEAD === undefined) {
@@ -45,6 +47,6 @@ export function createApp(options: AppOptions = {}): Hono {
 		console.error("[http] unhandled route error:", error);
 		return new Response("Internal Server Error", { status: 500 });
 	});
-	app.notFound(() => new Response("Not Found", { status: 404 }));
+	app.notFound(options.spa ? createSpaHandler(options.spa) : () => new Response("Not Found", { status: 404 }));
 	return app;
 }

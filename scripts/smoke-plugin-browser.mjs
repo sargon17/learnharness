@@ -202,14 +202,6 @@ export async function verifyPluginBrowser(url, options = {}) {
 		return evidence.responses.some(response => response.url === entry.location.url && expectedFixtureResponse(response)
 			&& entry.text === `Failed to load resource: the server responded with a status of ${response.status} (${response.status === 503 ? "Service Unavailable" : "Not Found"})`);
 	};
-	// Next can cancel an already-200 RSC prefetch when focus/navigation changes.
-	// This exception never covers /api/plugins, module assets, or failed status.
-	const expectedFrameworkAbort = entry => {
-		const target = new URL(entry.url);
-		return entry.method === "GET" && entry.failure?.errorText === "net::ERR_ABORTED"
-			&& target.origin === base && target.searchParams.has("_rsc") && !target.pathname.startsWith("/api/")
-			&& evidence.responses.some(response => response.url === entry.url && response.status === 200);
-	};
 	// The shared picker aborts its source-directory GET when closing or
 	// superseding a notify-driven read. Only the exact observed cleanup is
 	// expected: no graph writes, graph snapshot/model/module requests, HTTP
@@ -252,7 +244,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 		}
 		assert.deepEqual(evidence.pageErrors, [], "Browser page errors were emitted");
 		assert.deepEqual(evidence.console.filter(entry => (entry.type === "error" || entry.type === "assert") && !expectedFixtureConsole(entry)), [], "Unexpected browser console errors were emitted");
-		assert.deepEqual(evidence.failedRequests.filter(entry => !expectedFrameworkAbort(entry) && !expectedPickerReadAbort(entry) && !expectedQuestionReadAbort(entry)), [], "Unexpected browser requests failed (see network evidence)");
+		assert.deepEqual(evidence.failedRequests.filter(entry => !expectedPickerReadAbort(entry) && !expectedQuestionReadAbort(entry)), [], "Unexpected browser requests failed (see network evidence)");
 		assert.deepEqual(evidence.blockedRequests, [], "The app attempted an off-origin request; provider/account access is forbidden in this smoke");
 		assert.deepEqual(evidence.responses.filter(entry => entry.status >= 400 && !expectedFixtureResponse(entry)), [], "The live app received unexpected unsuccessful HTTP responses");
 	};
@@ -1618,7 +1610,6 @@ export async function verifyPluginBrowser(url, options = {}) {
 		await screenshot("lesson-fallbacks");
 		await health();
 		evidence.expectedFixtureResponses = evidence.responses.filter(expectedFixtureResponse);
-		evidence.expectedFrameworkAborts = evidence.failedRequests.filter(expectedFrameworkAbort);
 		evidence.stage = "passed";
 		console.log("[smoke-plugin-browser] expected keyless-app baseline responses:", evidence.expectedFixtureResponses.map(entry => `${new URL(entry.url).pathname} ${entry.status}`).join(", "));
 		console.log("[smoke-plugin-browser] Settings enable → native ESM/relative asset → backend RPC → public display-only Markdown (view/dialog, async built-ins, update/abort/dispose/disable) → controlled full-window modal knowledge picker + native source editing → Home/remount → painted/inert dialog + Settings stack/return-to → native-number Escape/canonical acknowledgment → Agent UI 1→2→1 + held loopback admission/FIFO + panel END cancellations (no generation) → public plugin predict/check via scripted LOOPBACK native teacher, canonical editor/answer/review → Settings disable/assets denied + pending-question fallback/silent dismissal");

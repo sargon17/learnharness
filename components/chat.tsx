@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/components/navigation";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
@@ -90,7 +90,7 @@ import { CitationCommentPopover } from "@/components/citation-comment-popover";
 import { revealCitationSource } from "@/components/citation-source";
 import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/navigation";
 import { PracticeDock } from "@/components/practice-dock";
 import { PluginProblemDock, type PluginProblemDockProps } from "./plugin-problem-dock";
 import { practiceProblemForCall } from "@/src/core";
@@ -329,7 +329,7 @@ export function Chat({
 	const refreshPluginActions = useRef<(() => void) | null>(null);
 	// One stable object with `changed` from the start: React's development
 	// server renderer seals useRef objects, so adding `changed` to a ref later
-	// threw "object is not extensible" and every chat page 500ed under next dev.
+	// threw "object is not extensible" and every chat page 500ed under the dev server.
 	const [inputViewReader] = useState<SessionInputViewReader>(() => ({
 		current: null,
 		changed: () => { if (submissionMounted.current) refreshPluginActions.current?.(); },
@@ -2534,7 +2534,7 @@ export function DockOverlay({
 	const initialPendingRef = useRef(pendingId);
 	// Stable reader objects with `changed` from the start (React's development
 	// server renderer seals useRef objects, so assigning `changed` onto refs
-	// threw under next dev). `changed` forwards to the latest parent reader.
+	// threw under the dev server). `changed` forwards to the latest parent reader.
 	const parentViewReader = useRef(viewReader);
 	parentViewReader.current = viewReader;
 	const [nativeViewReader] = useState<ViewReaderRef<NativeQuestionViewState>>(() => ({ current: null, changed: () => parentViewReader.current?.changed?.() }));

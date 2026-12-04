@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -21,11 +20,6 @@ const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "lh364-ui-")
 const data = path.join(home, "data");
 fs.mkdirSync(path.join(data, "chats"), { recursive: true });
 fs.writeFileSync(path.join(home, "auth.json"), "{}");
-const require = createRequire(import.meta.url);
-const { getFontAxes } = require("next/dist/compiled/@next/font/dist/google/get-font-axes.js");
-const { getGoogleFontsUrl } = require("next/dist/compiled/@next/font/dist/google/get-google-fonts-url.js");
-const fonts = Object.fromEntries(["JetBrains Mono", "Source Sans 3"].map(family => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], ["normal"]), "swap"), `@font-face { font-family:'${family}';src:local('Arial');font-weight:100 900; }`]));
-fs.writeFileSync(path.join(home, "fonts.cjs"), `module.exports=${JSON.stringify(fonts)};`);
 const canvas = createCanvas(80, 60);
 canvas.getContext("2d").fillStyle = "#ffcc00";
 canvas.getContext("2d").fillRect(0, 0, 80, 60);
@@ -69,8 +63,8 @@ fs.writeFileSync(path.join(data, "chats", `${chatId}.json`), JSON.stringify({ id
 const listener = net.createServer(); listener.listen(0, "127.0.0.1"); await once(listener, "listening");
 const port = listener.address().port; await new Promise(resolve => listener.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
-const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1", NEXT_FONT_GOOGLE_MOCKED_RESPONSES: path.join(home, "fonts.cjs") };
-const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: root, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), NODE_ENV: "development" };
+const server = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/http/dev.ts", "-H", "127.0.0.1", "-p", String(port)], { cwd: root, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 let logs = "";
 server.stdout.on("data", chunk => { logs += chunk; }); server.stderr.on("data", chunk => { logs += chunk; });
 let browser;
@@ -79,7 +73,7 @@ const errors = [];
 try {
 	await new Promise((resolve, reject) => {
 		const timeout = setTimeout(() => reject(new Error("startup timed out")), 60000);
-		const ready = () => { if (logs.includes("Ready in")) { clearTimeout(timeout); server.stdout.off("data", ready); resolve(); } };
+		const ready = () => { if (logs.includes("[lh-dev] ready")) { clearTimeout(timeout); server.stdout.off("data", ready); resolve(); } };
 		server.stdout.on("data", ready); server.once("exit", code => { clearTimeout(timeout); reject(new Error(`server exited ${code}`)); }); ready();
 	});
 	browser = await puppeteer.launch({ executablePath: process.env.LH_TEST_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true, protocolTimeout: 30000, userDataDir: path.join(home, "browser"), env, args: ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps"] });

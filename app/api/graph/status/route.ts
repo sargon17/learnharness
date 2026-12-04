@@ -9,7 +9,6 @@
  */
 import { chatStore, extractionStatuses } from "@/src/server";
 
-export const dynamic = "force-dynamic";
 
 export async function GET() {
 	const runs = extractionStatuses().map((run) => ({
