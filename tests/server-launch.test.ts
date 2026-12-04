@@ -30,7 +30,7 @@ async function serverLaunch(platform: string) {
 		__dirname: path.dirname(mainFile),
 	};
 	runInNewContext(mainSource, context, { filename: mainFile });
-	await runInNewContext("startServer(54321)", context);
+	runInNewContext("spawnServer()", context);
 	return launch;
 }
 
@@ -47,7 +47,7 @@ describe("server launch and packaging", () => {
 			assert.equal(launch.options.env.LH_DESKTOP_SERVER, "1");
 			assert.equal(launch.options.env.LH_DATA_DIR, path.join("/fixture/user-data", "data"));
 			assert.equal(launch.options.env.LH_AUTH_FILE, path.join("/fixture/user-data", "auth.json"));
-			assert.equal(launch.options.env.PORT, "54321");
+			assert.equal(launch.options.env.PORT, "0");
 			assert.equal(launch.options.env.LH_HOST, "127.0.0.1");
 			assert.equal(launch.options.env.FIXTURE, "kept");
 			assert.deepEqual(launch.options.stdio, ["ignore", "pipe", "pipe", "ipc"]);
