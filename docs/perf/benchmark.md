@@ -67,3 +67,13 @@ Date 2026-12-04, commit `a762701` (measured with the interleaved, 100 ms-poll ve
 | repeat | 269 | 1654 | 1725 | 1768 | 1832 | 2154 | 2417 | 1020 |
 
 The five `repeat` launches (`dataShown`: 2469, 2395, 2417, 2363, 2464) show no cache effect. This is expected today: the shell picks a new random port on every launch (`freePort()` in `electron/main.cjs`), so the page origin changes and Chromium's HTTP cache and V8 code cache never match a previous launch. The `repeat` rows should improve once the origin is stable. Reading the table: about 1.4 s passes between `serverSpawn` and `serverUp`, then about 0.7 s more until the home data is shown.
+
+## Results log
+
+Same machine and setup as the baseline. Each row runs the old and the new build back to back, 5 launches per mode. "Launches 3–5" is the median `dataShown` of the `repeat` launches after the V8 code cache has had two earlier loads to fill.
+
+| Change | cold `dataShown` before → after | repeat `dataShown` before → after | repeat launches 3–5 before → after |
+| --- | --- | --- | --- |
+| Stable port 43127 (`SERVER_PORT` in `electron/main.cjs`) | 2435 → 2425 | 2427 → 2244 | 2416 → 2200 (−216 ms, −9%) |
+
+Stable port: the page `load` of `repeat` launches 3–5 drops from about 2170 ms to about 1955 ms. Launch 2 shows no gain yet. `serverUp` does not change, so the 1.4 s server start is still the largest cost.

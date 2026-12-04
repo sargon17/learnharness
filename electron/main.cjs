@@ -168,17 +168,29 @@ process.on("uncaughtException", (err) => {
 	}
 });
 
-/** A free TCP port (listen(0) → the kernel assigns one). The close→spawn
- *  race is theoretical; localhost ports are rarely contended, and a failed
- *  spawn surfaces in the health check with the child's stderr in the log. */
-function freePort() {
+/** The packaged server's preferred port. The page origin includes the port,
+ *  and Chromium keys localStorage, the HTTP cache and the V8 code cache by
+ *  origin: a new port every launch loses saved settings (#186) and every
+ *  cache. A busy or forbidden port falls back to a random one. */
+const SERVER_PORT = 43127;
+
+/** A free TCP port: `preferred` when it can be bound, else listen(0) → the
+ *  kernel assigns one. The close→spawn race is theoretical; localhost ports
+ *  are rarely contended, and a failed spawn surfaces in the health check
+ *  with the child's stderr in the log. */
+function freePort(preferred = 0) {
 	return new Promise((resolve, reject) => {
 		const srv = net.createServer();
-		srv.listen(0, "127.0.0.1", () => {
+		srv.once("error", (err) => {
+			if (preferred && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
+				log(`port ${preferred} unavailable (${err.code}) — using a random port`);
+				resolve(freePort());
+			} else reject(err);
+		});
+		srv.listen(preferred, "127.0.0.1", () => {
 			const { port } = srv.address();
 			srv.close(() => resolve(port));
 		});
-		srv.on("error", reject);
 	});
 }
 
@@ -691,7 +703,7 @@ async function main() {
 	// spawn, no packaging, full HMR. The rest of this shell still applies
 	// (guards, menu, single instance).
 	const devUrl = process.env.LH_DEV_URL;
-	const url = devUrl ?? `http://127.0.0.1:${await freePort()}`;
+	const url = devUrl ?? `http://127.0.0.1:${await freePort(SERVER_PORT)}`;
 	if (!devUrl) {
 		desktopAPISecret = randomBytes(32).toString("hex");
 		const ownedOrigin = new URL(url).origin;
