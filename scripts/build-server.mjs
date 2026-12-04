@@ -24,7 +24,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateCorePackages } from "./build-core-plugins.mjs";
 import { buildPluginAuthoring } from "./build-plugin-authoring.mjs";
-import { bundleServer, copyRuntimeModules, RUNTIME_PACKAGES } from "./server-bundle.mjs";
+import { bundleServer, copyRuntimeModules } from "./server-bundle.mjs";
 
 const exists = (p) => fs.existsSync(p);
 
@@ -54,13 +54,15 @@ export const REQUIRED_ASSETS = [
 
 const SECRET_NAME = /^(\.env($|\.)|auth\.json($|\.)|(chatgpt|github-copilot|xai)-credentials\.json)/;
 
+/** Copy the regular files and directories of a tree; symlinks and other entries are skipped. */
 function copyTree(from, to, accept = () => true) {
-	fs.mkdirSync(to, { recursive: true });
-	for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-		const source = path.join(from, entry.name), target = path.join(to, entry.name);
-		if (entry.isDirectory()) copyTree(source, target, accept);
-		else if (entry.isFile() && accept(entry.name)) fs.copyFileSync(source, target);
-	}
+	fs.cpSync(from, to, {
+		recursive: true,
+		filter: (source) => {
+			const stat = fs.lstatSync(source);
+			return stat.isDirectory() || (stat.isFile() && accept(path.basename(source)));
+		},
+	});
 }
 
 /** Refuse developer data, secrets and symlinks anywhere in the application part of the payload. */
@@ -81,12 +83,12 @@ export function assertSafePayload(standalone) {
 }
 
 /**
- * @param {{ root?: string, runtimePackages?: string[], bundle?: (standalone: string) => Promise<{ externals: string[] }> | { externals: string[] } }} [options]
+ * @param {{ root?: string, bundle?: (standalone: string) => Promise<{ externals: string[] }> | { externals: string[] } }} [options]
  *   `bundle` is the seam tests replace: it must write server.mjs and report the
- *   bare packages the bundle imports at run time. `runtimePackages` are the
- *   packages copied even when the bundle does not import them by name.
+ *   packages whose dependency closure the payload carries (the real bundler
+ *   always includes the EXTERNAL_PACKAGES list).
  */
-export async function buildServer({ root = path.resolve(import.meta.dirname, ".."), runtimePackages = RUNTIME_PACKAGES, bundle = (standalone) => bundleServer({ root, outfile: path.join(standalone, "server.mjs") }) } = {}) {
+export async function buildServer({ root = path.resolve(import.meta.dirname, ".."), bundle = (standalone) => bundleServer({ root, outfile: path.join(standalone, "server.mjs") }) } = {}) {
 	const standalone = path.join(root, "dist-server", "standalone");
 	if (!exists(path.join(root, "dist-client", "index.html"))) refuse("dist-client/index.html missing — run `npm run build` first (the Vite client build).");
 
@@ -124,7 +126,7 @@ export async function buildServer({ root = path.resolve(import.meta.dirname, "..
 	buildPluginAuthoring({ root, standalone: true });
 
 	// 6) The runtime dependency closure of the bundle's external imports.
-	const packages = [...new Set([...externals, ...runtimePackages])].sort();
+	const packages = [...new Set(externals)].sort();
 	let copied;
 	try { copied = copyRuntimeModules({ root, standalone, packages }); }
 	catch (error) { throw new PayloadRefusal(`REFUSING: ${error.message}`, { cause: error }); }

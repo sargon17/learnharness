@@ -31,16 +31,16 @@ export const EXTERNAL_PACKAGES = [
 	"linkedom",
 ];
 
-/** Packages the payload needs even if the bundle does not import them by name. */
-export const RUNTIME_PACKAGES = [...EXTERNAL_PACKAGES];
-
 /** The package name a bare import specifier belongs to. */
 export function packageName(specifier) {
 	const parts = specifier.split("/");
 	return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
-/** Bundle src/http/server.ts. Returns the bare packages left as imports. */
+/** Bundle src/http/server.ts. Returns the packages the payload must carry: every
+ * entry of EXTERNAL_PACKAGES (some are loaded only by unbundled workers or by
+ * runtime-resolved paths, so the bundle need not import them by name) plus any
+ * other bare package it imports. */
 export async function bundleServer({ root, outfile }) {
 	const { build } = await import("esbuild");
 	const result = await build({
@@ -64,7 +64,7 @@ export async function bundleServer({ root, outfile }) {
 			"const __dirname = __lhDirname(__filename);",
 		].join("\n") },
 	});
-	const externals = new Set();
+	const externals = new Set(EXTERNAL_PACKAGES);
 	for (const output of Object.values(result.metafile.outputs)) {
 		for (const imported of output.imports) {
 			if (imported.external && !imported.path.startsWith("node:")) externals.add(packageName(imported.path));
@@ -128,16 +128,12 @@ export function copyRuntimeModules({ root, standalone, packages }) {
 		// Nested packages ride along with the package whose node_modules holds them.
 		if (!roots.some((top) => entry.dir.startsWith(top.dir + path.sep))) throw new Error(`Cannot place ${entry.name}@${entry.version} (${entry.dir}) under a top-level package.`);
 	}
-	const copyDir = (from, to) => {
-		fs.mkdirSync(to, { recursive: true });
-		for (const item of fs.readdirSync(from, { withFileTypes: true })) {
-			if (!stagedFileFilter(item.name)) continue;
-			const source = path.join(from, item.name), target = path.join(to, item.name);
-			if (item.isDirectory()) copyDir(source, target);
-			else if (item.isFile()) fs.copyFileSync(source, target);
-			else throw new Error(`Refusing non-file in a runtime package: ${source}`);
-		}
+	const accept = (source) => {
+		if (!stagedFileFilter(path.basename(source))) return false;
+		const stat = fs.lstatSync(source);
+		if (!stat.isDirectory() && !stat.isFile()) throw new Error(`Refusing non-file in a runtime package: ${source}`);
+		return true;
 	};
-	for (const entry of roots) copyDir(entry.dir, path.join(standalone, "node_modules", path.relative(modules, entry.dir)));
+	for (const entry of roots) fs.cpSync(entry.dir, path.join(standalone, "node_modules", path.relative(modules, entry.dir)), { recursive: true, filter: accept });
 	return closure;
 }

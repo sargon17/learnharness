@@ -74,7 +74,7 @@ async function withPayload(test: (fixture: Fixture) => Promise<void> | void) {
 			const logs: string[] = [];
 			const log = console.log; console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
 			try {
-				await buildServer({ root, runtimePackages: [], bundle: (standalone: string) => {
+				await buildServer({ root, bundle: (standalone: string) => {
 					fs.writeFileSync(path.join(standalone, "server.mjs"), "// fixture");
 					return { externals };
 				} });
