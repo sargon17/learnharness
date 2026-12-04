@@ -160,8 +160,7 @@ function snapshot(rootDirectory: string, id: string, appVersion: string, origin:
 			if (stat.isSymbolicLink()) throw new Error(`Symlinks are not allowed in plugin package files: ${file}`);
 			if (stat.isDirectory()) {
 				if (file === "assets" || file.startsWith("assets/")) collect(file);
-			// The walk itself is regularFile's proof: safe names, from a checked
-			// root, through lstat'd non-symlink directories, to a non-symlink file.
+			// The walk is regularFile's proof: safe names under lstat'd non-symlink directories.
 			} else if (stat.isFile()) files.set(file, fs.readFileSync(/* turbopackIgnore: true */ path.join(directory, file)));
 			else throw new Error(`Invalid plugin file: ${file}`);
 		}
