@@ -1,7 +1,7 @@
 /**
  * The server bundle and its runtime dependencies. This file replaces the
  * Next.js `serverExternalPackages` + `outputFileTracingIncludes/Excludes`
- * configuration: instead of a tracer guessing which files matter, esbuild
+ * configuration: instead of a tracer guessing which files matter, Rolldown
  * bundles what is pure JavaScript and everything else stays an explicit
  * external whose WHOLE dependency closure is copied (package.json
  * `dependencies` + installed `optionalDependencies`, recursively).
@@ -37,37 +37,49 @@ export function packageName(specifier) {
 	return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
-/** Bundle src/http/server.ts. Returns the packages the payload must carry: every
- * entry of EXTERNAL_PACKAGES (some are loaded only by unbundled workers or by
- * runtime-resolved paths, so the bundle need not import them by name) plus any
- * other bare package it imports. */
-export async function bundleServer({ root, outfile }) {
-	const { build } = await import("esbuild");
-	const result = await build({
-		entryPoints: [path.join(root, "src", "http", "server.ts")],
-		outfile,
-		bundle: true,
+/** Bundle src/http/server.ts into `outdir`: the entry `server.mjs` plus the
+ * chunks of its lazily imported routes, so boot parses only the core. Chunks
+ * sit flat beside server.mjs because config.ts derives ROOT from its own
+ * module URL, wherever it lands. Returns the packages the payload must carry:
+ * every entry of EXTERNAL_PACKAGES (some are loaded only by unbundled workers
+ * or by runtime-resolved paths, so the bundle need not import them by name)
+ * plus any other bare package it imports. */
+export async function bundleServer({ root, outdir }) {
+	const { rolldown } = await import("rolldown");
+	const declared = (id) => EXTERNAL_PACKAGES.some((name) => id === name || id.startsWith(`${name}/`));
+	const bundle = await rolldown({
+		input: { server: path.join(root, "src", "http", "server.ts") },
 		platform: "node",
-		format: "esm",
-		target: "node22",
-		external: EXTERNAL_PACKAGES,
-		metafile: true,
-		logLevel: "warning",
+		external: declared,
 		tsconfig: path.join(root, "tsconfig.json"),
-		// Bundled CommonJS dependencies still call require() / read __dirname.
-		banner: { js: [
-			'import { createRequire as __lhCreateRequire } from "node:module";',
-			'import { fileURLToPath as __lhFileURLToPath } from "node:url";',
-			'import { dirname as __lhDirname } from "node:path";',
-			"const require = __lhCreateRequire(import.meta.url);",
-			"const __filename = __lhFileURLToPath(import.meta.url);",
-			"const __dirname = __lhDirname(__filename);",
-		].join("\n") },
+		logLevel: "warn",
 	});
+	let output;
+	try {
+		({ output } = await bundle.write({
+			dir: outdir,
+			format: "esm",
+			entryFileNames: "[name].mjs",
+			chunkFileNames: "server-chunk-[name]-[hash].mjs",
+			// Bundled CommonJS dependencies still call require() / read __dirname.
+			banner: [
+				'import { createRequire as __lhCreateRequire } from "node:module";',
+				'import { fileURLToPath as __lhFileURLToPath } from "node:url";',
+				'import { dirname as __lhDirname } from "node:path";',
+				"const require = __lhCreateRequire(import.meta.url);",
+				"const __filename = __lhFileURLToPath(import.meta.url);",
+				"const __dirname = __lhDirname(__filename);",
+			].join("\n"),
+		}));
+	} finally {
+		await bundle.close();
+	}
+	const chunks = new Set(output.map((file) => file.fileName));
 	const externals = new Set(EXTERNAL_PACKAGES);
-	for (const output of Object.values(result.metafile.outputs)) {
-		for (const imported of output.imports) {
-			if (imported.external && !imported.path.startsWith("node:")) externals.add(packageName(imported.path));
+	for (const file of output) {
+		if (file.type !== "chunk") continue;
+		for (const imported of [...file.imports, ...file.dynamicImports]) {
+			if (!chunks.has(imported) && !imported.startsWith("node:")) externals.add(packageName(imported));
 		}
 	}
 	return { externals: [...externals].sort() };

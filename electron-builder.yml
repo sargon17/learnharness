@@ -2,7 +2,7 @@
 #
 # Shape (fact-checked 2026-09-17):
 #   - the app's real server (dist-server/standalone, assembled by
-#     scripts/build-server.mjs: the esbuild bundle server.mjs, the Vite
+#     scripts/build-server.mjs: the Rolldown bundle server.mjs + chunks, the Vite
 #     client, runtime files and the externals' dependency closure) ships via
 #     extraResources — OUTSIDE the asar, because native .node/dylib can't
 #     dlopen from a read-only archive and the server reads its prompts and
