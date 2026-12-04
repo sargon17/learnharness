@@ -4,7 +4,7 @@
  * src/http/dev.ts instead. scripts/build-server.mjs bundles this file into
  * dist-server/standalone/server.mjs, where config.ts's ROOT is that directory.
  *
- * Env contract (set by electron/main.cjs startServer): PORT (0 there: the
+ * Env contract (set by electron/main.cjs spawnServer): PORT (0 there: the
  * shell's own front listener owns the app origin and forwards /api), LH_HOST,
  * LH_DATA_DIR, LH_AUTH_FILE, LH_DESKTOP_SERVER, LH_DESKTOP_API_SECRET. The
  * generic HOSTNAME is never read (Docker and CI export it). The chatgpt/subscription credential bridges talk over process.send/"message"
