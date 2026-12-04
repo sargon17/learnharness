@@ -97,7 +97,7 @@ export function MinimalHome({
 }) {
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
-	const [chats, setChats] = useState<ChatSummary[]>([]);
+	const [chats, setChats] = useState<ChatSummary[] | null>(null);
 	const [chainsOpen, setChainsOpen] = useState(false);
 
 	const readState = useCallback(() => {
@@ -130,8 +130,13 @@ export function MinimalHome({
 	const notesImport = useNotesImport({ onFinish: readState });
 	const { importing, onImportFiles } = notesImport;
 
-	const teachSessions = chats.filter((c) => c.kind === "teach").length;
-	const practiceSessions = chats.filter((c) => c.kind === "practice").length;
+	const teachSessions = chats?.filter((c) => c.kind === "teach").length ?? 0;
+	const practiceSessions = chats?.filter((c) => c.kind === "practice").length ?? 0;
+	// Start-up benchmark marker (scripts/bench-startup.mjs `rendered`): the first commit showing all three reads.
+	const loaded = snapshot !== null && costs !== null && chats !== null;
+	useEffect(() => {
+		if (loaded && !performance.getEntriesByName("lh:home-data").length) performance.mark("lh:home-data");
+	}, [loaded]);
 
 	return (
 		<div className="relative h-full">
