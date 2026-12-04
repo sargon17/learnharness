@@ -16,6 +16,7 @@
 		"dev": "npm run plugins:build-core && npm run plugins:build-authoring && tsx src/http/dev.ts",
 		"build": "npm run plugins:build-core && npm run plugins:build-authoring && vite build",
 		"start": "tsx src/http/server.ts",
+		"test:e2e": "node tests/e2e/run.mjs",
 		"test": "NODE_ENV=test tsx --test tests/*.test.ts tests/*.test.tsx",
 		"lint": "eslint .",
 		"server:dev": "tsx src/http/server.ts",

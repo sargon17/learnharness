@@ -1,0 +1,204 @@
+/** Feature safety net: boots the built standalone server (dist-server) with a
+ * throwaway HOME / data dir / empty auth file, then
+ *   1. drives a real headless Chromium through every page and settings section,
+ *   2. sweeps every API route (GET non-5xx; mutating verbs with bad bodies 4xx).
+ * Build first (`npm run test:e2e` does); needs Chromium/Chrome (LH_TEST_CHROME).
+ * No model calls: nothing here sends a chat turn. */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import puppeteer from "puppeteer-core";
+import { apiRoutes, corePluginIds, ROOT, settingsSections } from "./manifest.mjs";
+
+const STANDALONE = path.join(ROOT, "dist-server", "standalone");
+const GOLDEN = path.join(ROOT, "tests", "fixtures", "golden-data");
+const CHATS = { teach: "chat_mv27rrra_feff23b6", practice: "chat_mv293wv5_10656952" };
+
+const BROWSERS = [process.env.LH_TEST_CHROME, "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome",
+	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"].filter(Boolean);
+const browserPath = BROWSERS.find((file) => fs.existsSync(file));
+
+let home, origin, server, serverLog = "", browser, page;
+const problems = [];
+// Expected noise on a fresh, keyless profile: no favicon is served, and dictation has no STT key.
+const BENIGN = /\/favicon\.ico$|\/api\/stt\/token$/;
+
+const freePort = () => new Promise((resolve, reject) => {
+	const srv = net.createServer();
+	srv.once("error", reject);
+	srv.listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+});
+
+async function api(route, init = {}) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), 15_000);
+	try {
+		const response = await fetch(origin + route, { ...init, signal: controller.signal });
+		await response.body?.cancel(); // streaming routes (SSE) never end on their own
+		return response.status;
+	} finally { clearTimeout(timer); }
+}
+
+before(async () => {
+	assert.ok(fs.existsSync(path.join(STANDALONE, "server.mjs")), "dist-server missing: run `npm run build && node scripts/build-server.mjs` (or `npm run test:e2e`)");
+	assert.ok(browserPath, "no Chrome/Chromium found: set LH_TEST_CHROME");
+	home = fs.mkdtempSync(path.join(os.tmpdir(), "lh-e2e-"));
+	const data = path.join(home, "data");
+	fs.cpSync(GOLDEN, data, { recursive: true });
+	fs.rmSync(path.join(data, "README.md"), { force: true });
+	fs.writeFileSync(path.join(home, "auth.json"), "{}\n");
+	const port = await freePort();
+	origin = `http://127.0.0.1:${port}`;
+	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+		!/KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i.test(key) && !/^(AWS_|GOOGLE_|ANTHROPIC_|OPENAI_|OPENROUTER_|GEMINI_)/.test(key)
+		&& !["NODE_OPTIONS", "NODE_PATH", "LH_DEV_URL", "ELECTRON_RUN_AS_NODE"].includes(key)));
+	server = spawn(process.execPath, ["server.mjs"], {
+		cwd: STANDALONE, stdio: ["ignore", "pipe", "pipe"],
+		env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, "config"), XDG_CACHE_HOME: path.join(home, "cache"),
+			NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1", LH_DATA_DIR: data, LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1" },
+	});
+	const keep = (chunk) => { serverLog = (serverLog + chunk).slice(-8000); };
+	server.stdout.on("data", keep); server.stderr.on("data", keep);
+	const exited = new Promise((_, reject) => server.once("exit", (code) => reject(new Error(`server exited early (${code})\n${serverLog}`))));
+	const ready = (async () => {
+		for (;;) {
+			try { if ((await fetch(origin)).status === 200) return; } catch { /* not listening yet */ }
+			await new Promise((r) => setTimeout(r, 100));
+		}
+	})();
+	await Promise.race([ready, exited]);
+	// Core plugins ship disabled; enable them so their views and settings exist.
+	for (const id of corePluginIds()) {
+		const response = await fetch(`${origin}/api/plugins/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: true }) });
+		assert.equal(response.status, 200, `enable core plugin ${id}`);
+	}
+	browser = await puppeteer.launch({
+		executablePath: browserPath, headless: true, userDataDir: path.join(home, "browser"),
+		args: ["--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps", "--window-size=1280,900"],
+		defaultViewport: { width: 1280, height: 900 },
+	});
+});
+
+/** A fresh tab per visit: pages hold streaming connections (SSE) open, and
+ * leaving them would starve the browser's per-host connection pool. */
+async function freshPage() {
+	await page?.close().catch(() => {});
+	page = await browser.newPage();
+	page.setDefaultTimeout(30_000); // waits return as soon as the marker appears; the cap only matters on a loaded host
+	page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+	page.on("console", (message) => { if (message.type() === "error" && !BENIGN.test(message.location().url ?? "")) problems.push(`console.error: ${message.text()} ${message.location().url ?? ""}`); });
+	page.on("response", (response) => { if (response.status() >= 500 && !BENIGN.test(response.url())) problems.push(`HTTP ${response.status()}: ${response.url()}`); });
+	page.on("requestfailed", (request) => {
+		if (request.failure()?.errorText !== "net::ERR_ABORTED") problems.push(`request failed: ${request.url()} ${request.failure()?.errorText}`);
+	});
+}
+
+after(async () => {
+	await browser?.close().catch(() => {});
+	if (server && server.exitCode === null) {
+		const gone = new Promise((resolve) => server.once("exit", resolve));
+		server.kill("SIGTERM");
+		const timer = setTimeout(() => server.kill("SIGKILL"), 3000);
+		await gone; clearTimeout(timer);
+	}
+	if (home) fs.rmSync(home, { recursive: true, force: true });
+});
+
+/** Visit a path, wait for its stable marker, and fail on any logged problem. */
+async function visit(route, marker) {
+	await freshPage();
+	problems.length = 0;
+	try {
+		await page.goto(origin + route, { waitUntil: "domcontentloaded" });
+		if (marker.startsWith("text:")) {
+			await page.waitForFunction((text) => document.body.innerText.toLowerCase().includes(text.toLowerCase()), {}, marker.slice(5));
+		} else await page.waitForSelector(marker);
+	} catch (error) {
+		const seen = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(-400)).catch(() => "(page unreadable)");
+		throw new Error(`${route}: ${error.message}\npage text: ${seen}\nlogged problems: ${JSON.stringify(problems)}`);
+	}
+	assert.deepEqual(problems, [], `${route}: errors while rendering`);
+}
+
+test("browser: pages render without errors", async (t) => {
+	const pages = [
+		["home (graph)", "/", "canvas"],
+		["new session", "/chat/new", '[data-placeholder="What do you want to learn?"]'],
+		["new practice session", "/chat/new?mode=practice", '[data-placeholder="What do you want to practice?"]'],
+		["seeded teach chat", `/chat/${CHATS.teach}`, '[data-testid="user-message"]'],
+		["seeded practice chat", `/chat/${CHATS.practice}`, '[data-testid="user-message"]'],
+		["plugin view (flashcards/library)", "/plugins/flashcards/library", "[data-plugin-view-scroll] > *:not([role])"],
+		["404", "/definitely/not/a/page", "text:This page could not be found."],
+	];
+	for (const [name, route, marker] of pages) await t.test(name, () => visit(route, marker));
+	await t.test("plugin view title", async () => {
+		await visit("/plugins/flashcards/library", "[data-plugin-chrome-title]");
+		assert.equal(await page.$eval("[data-plugin-chrome-title]", (el) => el.textContent), "Flashcards");
+	});
+});
+
+test("browser: settings dialog opens with mod+, and every section renders", async () => {
+	await visit("/chat/new", '[data-placeholder="What do you want to learn?"]');
+	problems.length = 0;
+	await page.keyboard.down("Control");
+	await page.keyboard.press(",");
+	await page.keyboard.up("Control");
+	await page.waitForSelector('[data-testid="settings-dialog"]');
+	const navIds = await page.$$eval('[data-testid^="settings-nav-"]', (els) => els.map((el) => el.getAttribute("data-testid").slice("settings-nav-".length)));
+	for (const id of settingsSections()) assert.ok(navIds.includes(id), `settings section "${id}" missing from the nav (have ${navIds})`);
+	for (const id of corePluginIds()) {
+		// A plugin only gets its own section when it contributes settings; require the core ones the app lists today.
+		if (["flashcards", "drawing-pad"].includes(id)) assert.ok(navIds.includes(`plugin:${id}`), `plugin settings section for ${id} missing`);
+	}
+	for (const id of navIds) {
+		await page.click(`[data-testid="settings-nav-${id}"]`);
+		if (settingsSections().includes(id)) await page.waitForSelector(`[data-testid="section-${id}"]`);
+		else await page.waitForFunction(() => document.querySelector('[data-testid="settings-content"]')?.textContent?.trim());
+		assert.equal(await page.$('[data-testid="settings-error"]'), null, `settings section ${id} shows an error`);
+	}
+	assert.deepEqual(problems, [], "errors while browsing settings");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector('[data-testid="settings-dialog"]', { hidden: true });
+});
+
+// ---- API sweep (after the browser tests: it mutates the throwaway data dir) ----
+const fill = (pattern) => pattern.replace(/\[\.\.\.[^\]]+\]/g, "e2e/x").replace(/\[[^\]]+\]/g, "e2e-missing");
+const routes = apiRoutes();
+
+// 503 = "no speech-to-text key configured", the correct answer on a keyless profile.
+const EXPECTED_STATUS = { "/api/stt/token": 503 };
+
+test("api: every GET route answers non-5xx", async (t) => {
+	for (const route of routes.filter((r) => r.methods.includes("GET"))) {
+		await t.test(`GET ${route.pattern}`, async () => {
+			const status = await api(fill(route.pattern));
+			assert.ok(status > 0 && (status < 500 || status === EXPECTED_STATUS[route.pattern]), `GET ${route.pattern} -> ${status}`);
+		});
+	}
+});
+
+// Routes that deliberately accept an empty body (create with defaults, refresh, no-op write): they must still not 5xx.
+const TOLERANT = new Set(["POST /api/chats", "POST /api/models", "PUT /api/graph/positions", "PUT /api/graph/render-settings"]);
+
+test("api: mutating routes reject an empty or invalid body with 4xx, never 5xx", async (t) => {
+	for (const route of routes) {
+		for (const method of route.methods.filter((m) => m !== "GET")) {
+			for (const [label, body] of [["empty object", "{}"], ["malformed json", "{"]]) {
+				await t.test(`${method} ${route.pattern} (${label})`, async () => {
+					const status = await api(fill(route.pattern), { method, headers: { "Content-Type": "application/json" }, body });
+					const tolerant = TOLERANT.has(`${method} ${route.pattern}`);
+					assert.ok(status < 500 && (tolerant || status >= 400), `${method} ${route.pattern} (${label}) -> ${status}`);
+				});
+			}
+		}
+	}
+});
+
+test("api: server survived the sweep", async () => {
+	assert.equal(await api("/api/graph"), 200);
+	assert.equal(server.exitCode, null, serverLog);
+});
