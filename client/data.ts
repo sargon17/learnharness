@@ -6,7 +6,7 @@ import { earlyFetch } from "./boot";
  * app/chat/**), now over the same APIs every other client call uses. */
 
 async function getJson<T>(url: string): Promise<{ status: number; body: T | null }> {
-	const res = await earlyFetch(url, { cache: "no-store" });
+	const res = await earlyFetch(url);
 	if (res.status === 404) return { status: 404, body: null };
 	if (!res.ok) throw new Error(`GET ${url} failed (${res.status})`);
 	return { status: res.status, body: (await res.json()) as T };

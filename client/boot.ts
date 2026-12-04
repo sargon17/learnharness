@@ -8,13 +8,15 @@ declare global {
 	interface Window { __lhEarly?: Record<string, Promise<Response>> }
 }
 
-/** The response index.html already requested for `url`, else a new fetch.
- * Each early read goes to its first caller only; later calls fetch afresh. */
-export function earlyFetch(url: string, init?: RequestInit): Promise<Response> {
+/** The response index.html already requested for `url`, else a new uncached
+ * fetch. Each early read goes to its first caller only, and only while fresh
+ * (index.html drops them after 10 s); a failed one is fetched afresh. */
+export function earlyFetch(url: string): Promise<Response> {
+	const fresh = () => fetch(url, { cache: "no-store" });
 	const early = window.__lhEarly?.[url];
-	if (!early) return fetch(url, init);
+	if (!early) return fresh();
 	delete window.__lhEarly![url];
-	return early;
+	return early.then((res) => res.ok ? res : fresh(), fresh);
 }
 
 export function readBoot(): Boot {
