@@ -18,6 +18,7 @@
 		"start": "next start -H localhost",
 		"test": "NODE_ENV=test tsx --test tests/*.test.ts tests/*.test.tsx",
 		"lint": "eslint .",
+		"server:dev": "tsx src/http/server.ts",
 		"typecheck": "tsc --noEmit",
 		"plugins:setup": "node scripts/setup-plugins.mjs",
 		"plugins:build-authoring": "node scripts/build-plugin-authoring.mjs",
@@ -29,6 +30,7 @@
 	"dependencies": {
 		"@earendil-works/pi-agent-core": "1.7.0",
 		"@earendil-works/pi-ai": "1.7.0",
+		"@hono/node-server": "2.1.11",
 		"@modelcontextprotocol/sdk": "1.32.1",
 		"@mozilla/readability": "^0.6.0",
 		"@radix-ui/react-focus-scope": "1.1.16",
@@ -53,6 +55,7 @@
 		"dagre-d3-es": "7.0.14",
 		"electron-updater": "^6.8.9",
 		"embla-carousel-react": "^8.6.0",
+		"hono": "4.13.23",
 		"jose": "^6.2.12",
 		"katex": "0.18.2",
 		"linkedom": "^0.18.13",
