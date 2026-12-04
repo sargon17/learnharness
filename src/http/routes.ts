@@ -3,7 +3,13 @@
  * import of the unchanged route.ts handler module under app/api. Modules load on
  * first request, so boot does not pay for the 47 route graphs. Add a route
  * file → add a line here; tests/http-routes.test.ts fails otherwise. */
-export type RouteModule = Partial<Record<string, unknown>>;
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+/** Method-style member so each route file may narrow `params` (`{ id: string }`)
+ * and still be assignable (parameter bivariance). */
+export interface RouteHandler {
+	bivarianceHack(request: Request, context: { params: Promise<Record<string, string | string[]>> }): Response | Promise<Response>;
+}
+export type RouteModule = { [M in Method]?: RouteHandler["bivarianceHack"] };
 export interface RouteEntry {
 	readonly pattern: string;
 	readonly load: () => Promise<RouteModule>;

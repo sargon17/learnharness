@@ -1,11 +1,10 @@
 import { Hono } from "hono";
 import { apiAccessGate } from "./access.ts";
 import { compareSpecificity, extractParams, toHonoPath } from "./params.ts";
-import { routes as defaultRoutes, type RouteEntry } from "./routes.ts";
+import { type Method, routes as defaultRoutes, type RouteEntry } from "./routes.ts";
 import { createSpaHandler, type SpaOptions } from "./spa.ts";
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
-type Handler = (request: Request, context: { params: Promise<Record<string, string | string[]>> }) => Response | Promise<Response>;
+const METHODS: readonly Method[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 export interface AppOptions {
 	routes?: readonly RouteEntry[];
@@ -17,12 +16,11 @@ export interface AppOptions {
 /** Next's behaviour for a method the route file does not export: HEAD runs
  * GET without a body, OPTIONS answers 204 with Allow, anything else is 405. */
 async function dispatch(entry: RouteEntry, request: Request): Promise<Response> {
-	const mod = await entry.load();
-	const handlers = mod as Partial<Record<string, Handler>>;
+	const handlers = await entry.load();
 	const method = request.method.toUpperCase();
 	const exported = METHODS.filter((m) => typeof handlers[m] === "function");
 	const allow = [...new Set([...exported, ...(exported.includes("GET") ? ["HEAD"] : []), "OPTIONS"])].join(", ");
-	let handler = handlers[method];
+	let handler = handlers[method as Method];
 	if (!handler && method === "HEAD") handler = handlers.GET;
 	if (!handler) {
 		return method === "OPTIONS"
