@@ -203,16 +203,12 @@ try {
 	fs.mkdirSync(path.join(home, "data", "chats"), { recursive: true });
 	fs.writeFileSync(path.join(home, "auth.json"), "{}\n");
 	seedChatFixtures();
-	const { getFontAxes } = require("next/dist/compiled/@next/font/dist/google/get-font-axes.js");
-	const { getGoogleFontsUrl } = require("next/dist/compiled/@next/font/dist/google/get-google-fonts-url.js");
-	const fonts = Object.fromEntries(["JetBrains Mono", "Source Sans 3"].map(family => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], ["normal"]), "swap"), `@font-face { font-family: '${family}'; src: local('Arial'); font-weight: 100 900; }`]));
-	fs.writeFileSync(path.join(home, "fonts.cjs"), `module.exports = ${JSON.stringify(fonts)};\n`);
 	const port = await freePort(); origin = `http://127.0.0.1:${port}`;
-	const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, NODE_ENV: "development", LH_DATA_DIR: path.join(home, "data"), LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1", NEXT_TELEMETRY_DISABLED: "1", NEXT_FONT_GOOGLE_MOCKED_RESPONSES: path.join(home, "fonts.cjs") };
-	const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] }); children.push(server);
+	const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, NODE_ENV: "development", LH_DATA_DIR: path.join(home, "data"), LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1" };
+	const server = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/http/dev.ts", "-H", "127.0.0.1", "-p", String(port)], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] }); children.push(server);
 	const captureServer = data => { serverLogs = (serverLogs + data).slice(-28000); };
 	server.stdout.on("data", captureServer); server.stderr.on("data", captureServer);
-	await startup(server, () => serverLogs, /Ready in/);
+	await startup(server, () => serverLogs, /\[lh-dev\] ready/);
 	if (!process.argv.includes("--desktop-only")) {
 	const chrome = await puppeteer.launch({ executablePath: process.env.LH_TEST_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true, userDataDir: path.join(home, "chrome-profile"), env, args: ["--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps"] }); browsers.push(chrome);
 	page = await chrome.newPage(); await page.setViewport({ width: 1280, height: 900 }); await instrument(page);

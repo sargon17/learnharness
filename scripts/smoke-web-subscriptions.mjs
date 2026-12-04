@@ -1,7 +1,7 @@
-/** Offline Next runtime gate (run after next build, with no dev server running).
- * Proves cold-start registration, cross-route owner/events and dev reloads using
+/** Offline runtime gate for the Hono server (`start` = src/http/server.ts, `dev` = src/http/dev.ts;
+ * run with nothing else on the chosen ports). Proves cold-start registration and cross-route owner/events using
  * synthetic credentials in a fresh profile. No OAuth, provider traffic or real
- * auth/data. The dev reload changes only a source mtime, restoring it afterward.
+ * auth/data.
  * This is a test, not an alternative app launcher. */
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -43,7 +43,7 @@ const env = {
 	XDG_CONFIG_HOME: path.join(profile, "config"), XDG_CACHE_HOME: path.join(profile, "cache"), XDG_DATA_HOME: path.join(profile, "xdg-data"),
 	PI_CODING_AGENT_DIR: path.join(profile, "pi"), PI_AGENT_DIR: path.join(profile, "pi"), CLAUDE_CONFIG_DIR: path.join(profile, "claude"), CODEX_HOME: path.join(profile, "codex"),
 	TMPDIR: path.join(profile, "tmp"), LH_AUTH_FILE: path.join(profile, "auth.json"), LH_DATA_DIR: path.join(profile, "data"),
-	NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`, NEXT_TELEMETRY_DISABLED: "1",
+	NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
 };
 const saved = {
 	version: 1, hostId: "offline-host", allowBackgroundUse: true, activeId: "offline-account",
@@ -66,14 +66,14 @@ async function run(mode) {
 	}), { mode: 0o600 });
 	const port = await freePort(), origin = `http://localhost:${port}`;
 	let logs = "", exited = false;
-	const child = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/bin/next"), mode, "-p", String(port)], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+	const child = spawn(process.execPath, [path.join(ROOT, "node_modules/tsx/dist/cli.mjs"), mode === "dev" ? "src/http/dev.ts" : "src/http/server.ts", "-H", "127.0.0.1", "-p", String(port)], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
 	const exit = new Promise((resolve) => child.once("exit", () => { exited = true; resolve(); }));
 	try {
 		await timeout(new Promise((resolve, reject) => {
-			const receive = (data) => { logs = (logs + data).slice(-16000); if (logs.includes("Ready in")) resolve(); };
+			const receive = (data) => { logs = (logs + data).slice(-16000); if (logs.includes("[lh-server] listening") || logs.includes("[lh-dev] ready")) resolve(); };
 			child.stdout.on("data", receive); child.stderr.on("data", receive);
-			child.once("error", reject); child.once("exit", (code) => reject(new Error(`Next ${mode} exited ${code}.`)));
-		}), 60000, `Next ${mode} readiness timeout.`);
+			child.once("error", reject); child.once("exit", (code) => reject(new Error(`Server (${mode}) exited ${code}.`)));
+		}), 60000, `Server (${mode}) readiness timeout.`);
 		const request = (url, command) => fetch(origin + url, {
 			...(command ? { method: "POST", body: JSON.stringify(command) } : {}),
 			headers: { origin, "sec-fetch-site": "same-origin", "x-learnharness-subscriptions": "1", "content-type": "application/json" },
@@ -99,12 +99,6 @@ async function run(mode) {
 		state = await (await request("/api/subscriptions")).json(); assert.equal(state.chatgpt.allowBackgroundUse, false);
 		const login = await (await request("/api/subscriptions", { providerId: "chatgpt", op: "login" })).json();
 		assert(login.browserAction); assert(!JSON.stringify(login).includes("auth.openai.com"));
-		if (mode === "dev") {
-			const file = path.join(ROOT, "src/server/web-subscriptions.ts"), times = await fs.stat(file);
-			await fs.utimes(file, new Date(), new Date());
-			try { assert.equal((await request("/api/models")).status, 200); assert.equal((await request("/api/subscriptions")).status, 200); }
-			finally { await fs.utimes(file, times.atime, times.mtime); }
-		}
 		const navigate = () => fetch(origin + login.browserAction, { redirect: "manual", headers: { "sec-fetch-site": "same-origin" }, signal: AbortSignal.timeout(30000) });
 		const browser = await navigate(); assert.equal(browser.status, 303, `${mode}: owner/action lost across routes or reload.`);
 		const location = new URL(browser.headers.get("location")); assert.equal(location.origin, "https://auth.openai.com"); assert.equal(new URL(location.searchParams.get("redirect_uri")).hostname, "127.0.0.1");
@@ -113,11 +107,11 @@ async function run(mode) {
 		assert.equal((await fetch(origin + "/api/subscriptions", { method: "POST", headers: { origin: "https://unrelated.invalid", "content-type": "application/json", "x-learnharness-subscriptions": "1" }, body: JSON.stringify({ providerId: "chatgpt", op: "disconnect", id: "offline-account" }) })).status, 403);
 		assert.equal((await request("/api/subscriptions", { providerId: "chatgpt", op: "disconnect", id: "offline-account" })).status, 200);
 		assert.equal((await (await request("/api/models")).json()).providers.find((provider) => provider.id === "chatgpt").keyPresent, false);
-		console.log(`[smoke-web-subscriptions] ${mode}: cold catalogs, safe status, cross-route SSE/consent/disconnect, opaque redirect/replay, CSRF${mode === "dev" ? ", owner retained across source reload" : ""} passed`);
+		console.log(`[smoke-web-subscriptions] ${mode}: cold catalogs, safe status, cross-route SSE/consent/disconnect, opaque redirect/replay, CSRF passed`);
 	} catch (error) { console.error(logs); throw error; }
 	finally {
 		if (!exited) child.kill("SIGTERM");
-		try { await timeout(exit, 5000, "Next shutdown timeout."); }
+		try { await timeout(exit, 5000, "Server shutdown timeout."); }
 		catch { child.kill("SIGKILL"); await exit; }
 	}
 }
