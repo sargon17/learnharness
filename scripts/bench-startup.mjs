@@ -14,7 +14,7 @@ const TIMEOUT_MS = 60_000;
 const POLL_MS = 100;
 const TAIL_LINES = 20;
 const API_PATHS = ["/api/graph", "/api/graph/costs", "/api/chats"];
-const COLS = ["serverSpawn", "serverUp", "navStart", "htmlEnd", "dcl", "load", "dataShown", "rssMB"];
+const COLS = ["serverSpawn", "serverUp", "navStart", "htmlEnd", "dcl", "load", "dataShown", "rendered", "rssMB"];
 const USAGE = "usage: bench-startup.mjs [--runs N] [--mode cold|repeat|both] [--app path] [--out file]";
 
 /** Live app processes and profile dirs, so an interrupt can clean up synchronously. */
@@ -192,15 +192,18 @@ async function launch(app, profile) {
 						const res = performance.getEntriesByType("resource");
 						const api = paths.map((p) => res.filter((e) => new URL(e.name).pathname === p).map((e) => e.responseEnd));
 						if (api.some((a) => !a.length)) return null;
+						const mark = performance.getEntriesByName("lh:home-data")[0];
+						if (!mark) return null;
 						return {
 							origin: performance.timeOrigin,
 							htmlEnd: nav.responseEnd,
 							dcl: nav.domContentLoadedEventEnd,
 							load: nav.loadEventEnd,
 							dataShown: Math.max(...api.map((a) => Math.min(...a))),
+							rendered: mark.startTime,
 						};
 					}, API_PATHS),
-				"load and the three home API requests",
+				"load, the three home API requests and the lh:home-data mark",
 			);
 			const rssMB = treeRssMB(child.pid);
 			const rel = (ms) => +(t.origin + ms - t0).toFixed(1);
@@ -212,6 +215,7 @@ async function launch(app, profile) {
 				dcl: rel(t.dcl),
 				load: rel(t.load),
 				dataShown: rel(t.dataShown),
+				rendered: rel(t.rendered),
 				rssMB: +rssMB.toFixed(0),
 			};
 		} finally {

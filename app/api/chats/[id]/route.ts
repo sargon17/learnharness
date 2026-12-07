@@ -6,8 +6,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	if (new URL(req.url).searchParams.get("view") === "stats") {
 		// Stats refreshes don't adopt history or need plugin availability.
 		const chat = getChat(id);
-		return chat ? Response.json({ turns: chat.turns, pricing: sessionCost(chat) })
-			: Response.json({ error: "Not found" }, { status: 404 });
+		return chat ? Response.json({ turns: chat.turns, pricing: sessionCost(chat) }) : Response.json({ error: "Not found" }, { status: 404 });
 	}
 	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
 	let chat = getChat(id);
@@ -94,31 +93,12 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 	const { id } = await params;
 	const mode = new URL(req.url).searchParams.get("mode");
 	if (mode !== "preserve-graph" && mode !== "delete-nodes") {
-		return Response.json(
-			{
-				error: 'mode is required and must be "preserve-graph" or "delete-nodes"',
-				code: "bad_mode",
-			},
-			{ status: 400 },
-		);
+		return Response.json({ error: 'mode is required and must be "preserve-graph" or "delete-nodes"', code: "bad_mode" }, { status: 400 });
 	}
 	const outcome = await deleteChatSession(id, mode as ChatDeleteMode);
 	if (!outcome.ok) {
-		return Response.json(
-			{
-				error: outcome.error,
-				code: outcome.code,
-				...("jobIds" in outcome ? { jobIds: outcome.jobIds } : {}),
-		},
-			{ status: outcome.status },
-		);
+		return Response.json({ error: outcome.error, code: outcome.code, ...("jobIds" in outcome ? { jobIds: outcome.jobIds } : {}) }, { status: outcome.status });
 	}
-	return Response.json({
-		ok: true,
-		mode: outcome.mode,
-		stats: outcome.stats,
-		jobsRemoved: outcome.jobsRemoved,
-		graphRevision: outcome.graphRevision,
-	});
+	return Response.json({ ok: true, mode: outcome.mode, stats: outcome.stats, jobsRemoved: outcome.jobsRemoved, graphRevision: outcome.graphRevision });
 }
 

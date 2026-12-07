@@ -1,11 +1,12 @@
 import { notFound } from "@tanstack/react-router";
 import { resolveSettings, slotsConfigured, type LhMessage, type UserSettings } from "@/src/core";
+import { earlyFetch } from "./boot";
 
 /** The reads the server-rendered pages did at request time (app/page.tsx,
  * app/chat/**), now over the same APIs every other client call uses. */
 
 async function getJson<T>(url: string): Promise<{ status: number; body: T | null }> {
-	const res = await fetch(url, { cache: "no-store" });
+	const res = await earlyFetch(url);
 	if (res.status === 404) return { status: 404, body: null };
 	if (!res.ok) throw new Error(`GET ${url} failed (${res.status})`);
 	return { status: res.status, body: (await res.json()) as T };

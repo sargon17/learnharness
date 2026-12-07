@@ -87,6 +87,7 @@ import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
+import { earlyFetch, useHomeDataMark } from "@/client/boot";
 import {
 	ARROW_LENGTH_LADDER,
 	CHARGE_RANGE,
@@ -1112,7 +1113,8 @@ export function GraphView({
 	}, [chainSelectOpen]);
 	useEffect(() => {
 		let cancelled = false;
-		fetch("/api/graph")
+		// The first read takes index.html's early response; later ticks fetch afresh.
+		earlyFetch("/api/graph")
 			.then((res) => res.json() as Promise<GraphSnapshot>)
 			.then((data) => {
 				if (!cancelled) setSnapshot(data);
@@ -1198,7 +1200,7 @@ export function GraphView({
 	// the view — the pill just stays on its last numbers.
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
 	const refreshCosts = useCallback(() => {
-		fetch("/api/graph/costs")
+		earlyFetch("/api/graph/costs")
 			.then((res) => res.json() as Promise<GraphCostSummary>)
 			.then(setCosts)
 			.catch(() => {});
@@ -1206,6 +1208,7 @@ export function GraphView({
 	useEffect(() => {
 		refreshCosts();
 	}, [refreshCosts]);
+	useHomeDataMark(snapshot !== null && costs !== null);
 	// The same disappearance rule as the snapshot refresh (owner
 	// 2026-09-28): usage persists per JOB (per-chunk jobs), so costs refresh
 	// per job row — not only when the whole feed drains.

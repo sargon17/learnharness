@@ -63,7 +63,6 @@ import {
 	DISCLOSURE_KINDS,
 	DISCLOSURES,
 	type ChatInput,
-	type ChatSettings,
 	type LhMessage,
 	type ModelSlotName,
 } from "@/src/core";

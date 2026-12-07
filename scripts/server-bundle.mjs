@@ -47,33 +47,37 @@ export function packageName(specifier) {
 export async function bundleServer({ root, outdir }) {
 	const { rolldown } = await import("rolldown");
 	const declared = (id) => EXTERNAL_PACKAGES.some((name) => id === name || id.startsWith(`${name}/`));
-	const bundle = await rolldown({
-		input: { server: path.join(root, "src", "http", "server.ts") },
-		platform: "node",
-		external: declared,
-		tsconfig: path.join(root, "tsconfig.json"),
-		logLevel: "warn",
-	});
-	let output;
-	try {
-		({ output } = await bundle.write({
-			dir: outdir,
-			format: "esm",
-			entryFileNames: "[name].mjs",
-			chunkFileNames: "server-chunk-[name]-[hash].mjs",
-			// Bundled CommonJS dependencies still call require() / read __dirname.
-			banner: [
-				'import { createRequire as __lhCreateRequire } from "node:module";',
-				'import { fileURLToPath as __lhFileURLToPath } from "node:url";',
-				'import { dirname as __lhDirname } from "node:path";',
-				"const require = __lhCreateRequire(import.meta.url);",
-				"const __filename = __lhFileURLToPath(import.meta.url);",
-				"const __dirname = __lhDirname(__filename);",
-			].join("\n"),
-		}));
-	} finally {
-		await bundle.close();
-	}
+	const write = async (name, chunkFileNames) => {
+		const bundle = await rolldown({
+			input: { [name]: path.join(root, "src", "http", `${name}.ts`) },
+			platform: "node",
+			external: declared,
+			tsconfig: path.join(root, "tsconfig.json"),
+			logLevel: "warn",
+		});
+		try {
+			return (await bundle.write({
+				dir: outdir,
+				format: "esm",
+				entryFileNames: "[name].mjs",
+				chunkFileNames,
+				// Bundled CommonJS dependencies still call require() / read __dirname.
+				banner: [
+					'import { createRequire as __lhCreateRequire } from "node:module";',
+					'import { fileURLToPath as __lhFileURLToPath } from "node:url";',
+					'import { dirname as __lhDirname } from "node:path";',
+					"const require = __lhCreateRequire(import.meta.url);",
+					"const __filename = __lhFileURLToPath(import.meta.url);",
+					"const __dirname = __lhDirname(__filename);",
+				].join("\n"),
+			})).output;
+		} finally {
+			await bundle.close();
+		}
+	};
+	const output = await write("server", "server-chunk-[name]-[hash].mjs");
+	// shell.mjs: the SPA half alone, which electron/main.cjs serves while the server boots.
+	await write("shell", "shell-chunk-[name]-[hash].mjs");
 	const chunks = new Set(output.map((file) => file.fileName));
 	const externals = new Set(EXTERNAL_PACKAGES);
 	for (const file of output) {
