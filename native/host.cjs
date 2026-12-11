@@ -3,12 +3,14 @@
  * LearnHarness native macOS shell — the Node host.
  *
  * The Cocoa app (native/macos/main.m) owns the window, menus, dialogs and
- * WKWebView. It cannot run JavaScript modules, so it starts this file with the
- * bundled Node runtime. This host does the Node-side half of electron/main.cjs
- * and reuses the same pure-Node modules, unchanged:
+ * WKWebView. It cannot run JavaScript modules, so it starts the app's one Bun
+ * executable (Contents/MacOS/lh-server, built from native/bun/main.mjs), which
+ * runs this file. This host does the Node-side half of electron/main.cjs and
+ * reuses the same pure-Node modules, unchanged:
  *
- *   - the server child (server.mjs) with the same env and inherited Node IPC
- *     (ChatGPT and subscription credential leases ride that channel);
+ *   - the server child: the same executable again with LH_NATIVE_ROLE=server,
+ *     the same env as Electron's server.mjs child and inherited IPC (ChatGPT
+ *     and subscription credential leases ride that channel);
  *   - the app origin (front.cjs): SPA from disk at once, /api forwarded;
  *   - ChatGPT and subscription sign-in controllers;
  *   - startup messages (startup-messages.cjs) fed by native window events;
@@ -29,20 +31,29 @@ const { randomBytes, timingSafeEqual } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
-const net = require("node:net");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 
-// The pure-Node shell modules: electron/ in the repository, copied to
-// Resources/host/shell/ in the app (the bundle holds nothing named Electron).
-const ELECTRON_DIR = fs.existsSync(path.join(__dirname, "..", "shell")) ? path.join(__dirname, "..", "shell") : path.join(__dirname, "..", "electron");
-const { createChatGPT, fileStore } = require(path.join(ELECTRON_DIR, "chatgpt.cjs"));
-const { attachChatGPTChild, chatGPTControl } = require(path.join(ELECTRON_DIR, "chatgpt-ipc.cjs"));
-const { createSubscriptions, loadSubscriptionSDK } = require(path.join(ELECTRON_DIR, "subscriptions.cjs"));
-const { attachSubscriptionChild, subscriptionControl } = require(path.join(ELECTRON_DIR, "subscription-ipc.cjs"));
-const { startFront } = require(path.join(ELECTRON_DIR, "front.cjs"));
-const { readAppearance, chromeColors, serverDataDir } = require(path.join(ELECTRON_DIR, "appearance-chrome.cjs"));
-const { openWebSubscriptionBrowser } = require(path.join(ELECTRON_DIR, "web-subscription-browser.cjs"));
+// The pure-Node shell modules from electron/, bundled into the executable
+// (literal paths, so the bundler follows them; nothing named Electron ships).
+const { createChatGPT, fileStore } = require("../electron/chatgpt.cjs");
+const { attachChatGPTChild, chatGPTControl } = require("../electron/chatgpt-ipc.cjs");
+const { createSubscriptions } = require("../electron/subscriptions.cjs");
+const { attachSubscriptionChild, subscriptionControl } = require("../electron/subscription-ipc.cjs");
+const { startFront } = require("../electron/front.cjs");
+const { readAppearance, chromeColors, serverDataDir } = require("../electron/appearance-chrome.cjs");
+const { openWebSubscriptionBrowser } = require("../electron/web-subscription-browser.cjs");
+const { dismissalStore, startMessages } = require("../electron/startup-messages.cjs");
+
+/** electron/subscriptions.cjs loadSubscriptionSDK resolves pi-ai in the
+ *  server payload's node_modules. The executable has pi-ai bundled. */
+async function loadSubscriptionSDK() {
+	const [sdk, copilot, xai] = await Promise.all([
+		import("@earendil-works/pi-ai"),
+		import("@earendil-works/pi-ai/providers/github-copilot"),
+		import("@earendil-works/pi-ai/providers/xai"),
+	]);
+	return { ...sdk, ...copilot, ...xai };
+}
 
 const USER_DATA = process.env.LH_NATIVE_USER_DATA;
 const SERVER_DIR = process.env.LH_NATIVE_SERVER_DIR;
@@ -57,7 +68,6 @@ if (!USER_DATA || (!DEV_URL && !SERVER_DIR)) {
 }
 const AUTH_FILE = path.join(USER_DATA, "auth.json");
 const DATA_DIR = path.join(USER_DATA, "data");
-const SERVER_ENTRY = SERVER_DIR ? path.join(SERVER_DIR, "server.mjs") : null;
 
 function log(line) {
 	try { console.log(`[lh-host ${new Date().toISOString()}] ${line}`); } catch { /* log fd gone */ }
@@ -66,13 +76,26 @@ process.on("uncaughtException", (err) => log(`uncaught: ${err?.stack ?? err}`));
 process.on("unhandledRejection", (err) => log(`unhandled: ${err?.stack ?? err}`));
 
 // ─── Link to the Cocoa app (fd 3) ────────────────────────────────────────────
-const link = new net.Socket({ fd: 3, readable: true, writable: true });
+// A read stream and blocking writes on the inherited socket: Bun's net.Socket
+// cannot adopt an fd (it reports "Socket is closed"); this works in Bun and Node.
+const LINK_FD = 3;
+const link = fs.createReadStream(null, { fd: LINK_FD, encoding: "utf8", autoClose: false });
+let linkOpen = true;
 function send(message) {
-	if (link.destroyed) return;
-	try { link.write(`${JSON.stringify(message)}\n`); } catch (err) { log(`link write failed: ${err?.message ?? err}`); }
+	if (!linkOpen) return;
+	const bytes = Buffer.from(`${JSON.stringify(message)}\n`);
+	let offset = 0, waits = 0;
+	while (offset < bytes.length) {
+		try { offset += fs.writeSync(LINK_FD, bytes, offset); }
+		catch (err) {
+			// The app reads continuously; a full socket buffer drains in milliseconds.
+			if (err?.code === "EAGAIN" && waits++ < 400) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); continue; }
+			log(`link write failed: ${err?.message ?? err}`);
+			return;
+		}
+	}
 }
 let buffered = "";
-link.setEncoding("utf8");
 link.on("data", (chunk) => {
 	buffered += chunk;
 	let newline;
@@ -87,6 +110,7 @@ link.on("data", (chunk) => {
 });
 const shutdown = (why) => {
 	log(`shutting down (${why})`);
+	linkOpen = false;
 	killServer();
 	setTimeout(() => process.exit(0), 200).unref();
 };
@@ -106,10 +130,12 @@ const broadcast = (channel) => send({ op: "emit", channel });
 const openSignIn = async (target) => { send({ op: "open", kind: "signin", url: String(target) }); };
 
 function spawnServer() {
-	const child = spawn(process.execPath, [SERVER_ENTRY], {
+	const child = spawn(process.execPath, [], {
 		cwd: SERVER_DIR,
 		env: {
 			...process.env,
+			LH_NATIVE_ROLE: "server",
+			LH_APP_ROOT: SERVER_DIR,
 			NODE_ENV: "production",
 			PORT: "0",
 			LH_HOST: "127.0.0.1",
@@ -130,7 +156,7 @@ function spawnServer() {
 	chatgptChild = attachChatGPTChild(child, chatgpt);
 	subscriptions = createSubscriptions({
 		directory: USER_DATA,
-		loadSDK: () => loadSubscriptionSDK(SERVER_DIR),
+		loadSDK: loadSubscriptionSDK,
 		openExternal: openSignIn,
 		onChange: (snapshot) => { subscriptionChild?.send(snapshot); broadcast("lh:subscriptions:changed"); },
 	});
@@ -268,7 +294,7 @@ async function onAppMessage(message) {
 // ─── Boot ────────────────────────────────────────────────────────────────────
 async function main() {
 	fs.mkdirSync(USER_DATA, { recursive: true });
-	const appearance = readAppearance(serverDataDir({ devUrl: DEV_URL, env: process.env, packagedDataDir: DATA_DIR, repoRoot: path.join(__dirname, "..") }));
+	const appearance = readAppearance(serverDataDir({ devUrl: DEV_URL, env: process.env, packagedDataDir: DATA_DIR, repoRoot: SERVER_DIR ?? process.cwd() }));
 	const colors = chromeColors(appearance);
 	let url = DEV_URL;
 	if (!DEV_URL) {
@@ -277,17 +303,17 @@ async function main() {
 			openExternal: openSignIn,
 			onChange: (value) => { chatgptChild?.send(value); broadcast("lh:chatgpt:changed"); },
 		});
-		log(`starting server: ${SERVER_ENTRY}`);
+		log(`starting server: ${process.execPath} (LH_NATIVE_ROLE=server, ${SERVER_DIR})`);
 		log(`data dir: ${DATA_DIR}${fs.existsSync(AUTH_FILE) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
 		const serverPortReady = spawnServer().port;
 		process.env.LH_DATA_DIR = DATA_DIR;
-		const serveSpa = import(pathToFileURL(path.join(SERVER_DIR, "shell.mjs")).href).then((shell) => shell.serveSpa);
+		process.env.LH_APP_ROOT = SERVER_DIR;
+		const serveSpa = import("../src/http/shell.ts").then((shell) => shell.serveSpa);
 		serveSpa.catch(() => {});
 		const front = await startFront({ serveSpa, serverPort: serverPortReady, log, port: FRONT_PORT, apiHeaders });
 		url = `http://127.0.0.1:${front.address().port}`;
 		serverPortReady.then((port) => { log(`server up: ${url} (server port ${port})`); send({ op: "server-ready" }); }, () => {});
 		firstWindow = nativeWindowFacade();
-		const { dismissalStore, startMessages } = require(path.join(ELECTRON_DIR, "startup-messages.cjs"));
 		messages = startMessages(firstWindow, dismissalStore(USER_DATA));
 	}
 	send({

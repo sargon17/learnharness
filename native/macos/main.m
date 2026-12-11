@@ -3,8 +3,9 @@
 // This file is the whole native app. It replaces electron/main.cjs and
 // electron/preload.cjs on macOS:
 //
-//   - starts native/host.cjs with the bundled Node runtime; the host runs the
-//     Hono server child and the app origin, as electron/main.cjs did;
+//   - starts Contents/MacOS/lh-server, one Bun executable that runs
+//     native/host.cjs; the host runs the Hono server child (the same
+//     executable again) and the app origin, as electron/main.cjs did;
 //   - opens the main window (hidden-inset title bar, traffic lights at
 //     {16, 22.5}, theme background) with one WKWebView on the app origin;
 //   - injects window.lh (the same API as electron/preload.cjs) and answers it
@@ -255,9 +256,10 @@ static BOOL LHIsLoopback(NSURL *url) {
 
 - (void)startHost {
   NSString *res = NSBundle.mainBundle.resourcePath;
-  NSString *node = [res stringByAppendingPathComponent:@"node/node"];
-  NSString *host = [res stringByAppendingPathComponent:@"host/native/host.cjs"];
-  NSString *serverDir = [res stringByAppendingPathComponent:@"server/standalone"];
+  // One Bun executable holds the host, the server and their dependencies
+  // (native/bun/main.mjs); with no LH_NATIVE_ROLE it runs the host.
+  NSString *host = [NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"lh-server"];
+  NSString *serverDir = [res stringByAppendingPathComponent:@"server"];
   NSString *logPath = [gUserData stringByAppendingPathComponent:@"logs/host.log"];
 
   int sv[2];
@@ -270,11 +272,12 @@ static BOOL LHIsLoopback(NSURL *url) {
   NSMutableArray *env = [NSMutableArray array];
   for (char **e = environ; *e; e++) {
     NSString *kv = [NSString stringWithUTF8String:*e];
-    if ([kv hasPrefix:@"LH_NATIVE_"] || [kv hasPrefix:@"NODE_OPTIONS="] || [kv hasPrefix:@"ELECTRON_RUN_AS_NODE="]) continue;
+    if ([kv hasPrefix:@"LH_NATIVE_"] || [kv hasPrefix:@"LH_APP_ROOT="] || [kv hasPrefix:@"NODE_OPTIONS="] || [kv hasPrefix:@"ELECTRON_RUN_AS_NODE="] || [kv hasPrefix:@"BUN_"]) continue;
     [env addObject:kv];
   }
   [env addObject:[@"LH_NATIVE_USER_DATA=" stringByAppendingString:gUserData]];
   [env addObject:[@"LH_NATIVE_SERVER_DIR=" stringByAppendingString:serverDir]];
+  [env addObject:[@"LH_APP_ROOT=" stringByAppendingString:serverDir]];
   char **envp = calloc(env.count + 1, sizeof(char *));
   for (NSUInteger i = 0; i < env.count; i++) envp[i] = strdup([env[i] UTF8String]);
 
@@ -289,7 +292,7 @@ static BOOL LHIsLoopback(NSURL *url) {
   posix_spawnattr_init(&attr);
   posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 
-  char *argv[] = {(char *)node.fileSystemRepresentation, (char *)host.fileSystemRepresentation, NULL};
+  char *argv[] = {(char *)host.fileSystemRepresentation, NULL};
   pid_t pid = 0;
   int rc = posix_spawn(&pid, argv[0], &fa, &attr, argv, envp);
   posix_spawn_file_actions_destroy(&fa);
@@ -299,7 +302,7 @@ static BOOL LHIsLoopback(NSURL *url) {
   close(sv[1]);
   if (rc != 0) {
     close(sv[0]);
-    [self fatal:[NSString stringWithFormat:@"Could not start the bundled Node runtime (%s).", strerror(rc)]];
+    [self fatal:[NSString stringWithFormat:@"Could not start the bundled server executable (%s).", strerror(rc)]];
     return;
   }
   self.hostPid = pid;
