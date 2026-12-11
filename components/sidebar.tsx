@@ -65,12 +65,14 @@ import { FilePathDropZone } from "@/components/file-path-drop-zone";
 import { earlyFetch } from "@/client/boot";
 const SIDEBAR_AUTOCLOSE = 928;
 
-// Module scope, guarded for SSR (the server has no navigator).
-const IS_ELECTRON = typeof navigator !== "undefined" && navigator.userAgent.includes("Electron");
+// Module scope, guarded for SSR (the server has no navigator). The native
+// macOS shell (native/macos, WKWebView) wears the same desktop chrome.
+const IS_ELECTRON = typeof navigator !== "undefined" && /Electron|LearnHarnessNative/.test(navigator.userAgent);
 
 declare global {
 	interface Window {
-		/** Preload bridge (electron/preload.cjs) — Electron only, absent in the browser. */
+		/** Preload bridge (electron/preload.cjs, or native/macos/bridge.js in the
+		 *  native macOS shell) — absent in the browser. */
 		lh?: {
 			/** Read-only host OS; determines the native-control gutter. */
 			platform?: string;

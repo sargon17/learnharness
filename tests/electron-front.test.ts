@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { after, describe, it } from "node:test";
 
 const { startFront } = createRequire(import.meta.url)("../electron/front.cjs") as {
-	startFront(options: { serveSpa: Promise<http.RequestListener>; serverPort: Promise<number>; log(line: string): void; port?: number; portTimeoutMs?: number }): Promise<http.Server>;
+	startFront(options: { serveSpa: Promise<http.RequestListener>; serverPort: Promise<number>; log(line: string): void; port?: number; portTimeoutMs?: number; apiHeaders?(headers: http.OutgoingHttpHeaders, req: http.IncomingMessage): http.OutgoingHttpHeaders }): Promise<http.Server>;
 };
 
 const servers: http.Server[] = [];
@@ -19,7 +19,7 @@ async function listen(server: http.Server, port = 0): Promise<number> {
 }
 
 const logged: string[] = [];
-async function front(serverPort: Promise<number>, options: { port?: number; portTimeoutMs?: number } = {}): Promise<number> {
+async function front(serverPort: Promise<number>, options: { port?: number; portTimeoutMs?: number; apiHeaders?(headers: http.OutgoingHttpHeaders, req: http.IncomingMessage): http.OutgoingHttpHeaders } = {}): Promise<number> {
 	const server = await startFront({ serveSpa: Promise.resolve((_req, res) => res.end("spa")), serverPort, log: (line) => logged.push(line), port: 0, ...options });
 	servers.push(server);
 	return (server.address() as AddressInfo).port;
@@ -69,6 +69,20 @@ describe("desktop front listener", { timeout: 5000 }, () => {
 		assert.deepEqual([seen.method, seen.url, seen.headers["x-learnharness-desktop"], seen.headers.host], ["POST", "/api/chats?x=1", "s3cret", `127.0.0.1:${port}`]);
 		const refused = await request(port, "/api/refused");
 		assert.deepEqual([refused.status, refused.body], [403, "Desktop API access requires the trusted LearnHarness window."]);
+		assert.equal((await request(port, "/chat/1")).body, "spa");
+	});
+
+	it("lets a shell rewrite the forwarded /api headers (the native macOS shell's cookie-to-secret swap)", async () => {
+		const port = await front(upstreamPort, {
+			apiHeaders: (headers) => {
+				const { cookie, ...rest } = headers;
+				return cookie === "lh_desktop=good" ? { ...rest, "x-learnharness-desktop": "s3cret" } : rest;
+			},
+		});
+		await request(port, "/api/chats", { headers: { cookie: "lh_desktop=good" } });
+		assert.deepEqual([upstreamRequests.at(-1)!.headers["x-learnharness-desktop"], upstreamRequests.at(-1)!.headers.cookie], ["s3cret", undefined]);
+		await request(port, "/api/chats", { headers: { cookie: "lh_desktop=bad" } });
+		assert.equal(upstreamRequests.at(-1)!.headers["x-learnharness-desktop"], undefined);
 		assert.equal((await request(port, "/chat/1")).body, "spa");
 	});
 

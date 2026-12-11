@@ -21,7 +21,7 @@ import importPlugin from "eslint-plugin-import";
 export default defineConfig([
 	// electron/** — the desktop shell: plain Node, no framework, outside the
 // import law (same rationale as scripts/).
-	globalIgnores(["node_modules/**", "data/**", "scripts/**", "electron/**", "dist/**", "dist-client/**", "dist-server/**"]),
+	globalIgnores(["node_modules/**", "data/**", "scripts/**", "electron/**", "dist/**", "dist-client/**", "dist-server/**", "dist-native/**", ".cache/**"]),
 	{
 		files: ["**/*.{js,mjs,ts,tsx}"],
 		languageOptions: {
