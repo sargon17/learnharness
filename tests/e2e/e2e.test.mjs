@@ -308,6 +308,32 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 	await page.waitForSelector('[data-testid="settings-dialog"]', { hidden: true });
 });
 
+test("browser: question typography follows reading size and only the option dividers fade", async () => {
+	// Replay the teaching fixture up to its first multiple-choice prompt.
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
+	const end = chat.messages.findIndex(m => m.toolName === "ask_user_question");
+	assert.ok(end > 0);
+	chat.id = "chat_question_01234567";
+	chat.messages = chat.messages.slice(0, end);
+	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
+	await visit("/chat/" + chat.id, "[data-question-options]");
+	const metrics = await page.evaluate(() => {
+		const question = document.querySelector("[data-question-part] .lh-prose");
+		const option = document.querySelector('[data-kbdrow="0"]');
+		const sizes = () => [question, option.querySelector(".lh-prose"), document.querySelector("[data-testid=thinking-field] [data-file-path-input]")]
+			.map(el => getComputedStyle(el).fontSize);
+		const defaults = sizes();
+		document.documentElement.style.setProperty("--lh-prose-size", "20px");
+		return { defaults, enlarged: sizes(), weight: getComputedStyle(question).fontWeight,
+			divider: getComputedStyle(option).borderBottomColor, edge: getComputedStyle(option.parentElement).borderTopColor };
+	});
+	assert.deepEqual(metrics.defaults, ["14px", "14px", "14px"]);
+	assert.deepEqual(metrics.enlarged, ["18px", "18px", "18px"]);
+	assert.equal(metrics.weight, "400");
+	assert.notEqual(metrics.divider, metrics.edge);
+	assert.deepEqual(problems, []);
+});
+
 // ---- API sweep (after the browser tests: it mutates the throwaway data dir) ----
 const fill = (pattern) => pattern.replace(/\[\.\.\.[^\]]+\]/g, "e2e/x").replace(/\[[^\]]+\]/g, "e2e-missing");
 const routes = apiRoutes();

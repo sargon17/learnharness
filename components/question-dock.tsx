@@ -63,9 +63,9 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 // Shared by the card's JSX and by questionCardStandIn below (answered cards
 // measure a stand-in of the question card, so both solve the same layout).
 const QC_LABEL = "mb-1 text-xs font-medium text-muted-foreground";
-const QC_QUESTION = "mb-3 font-medium";
+const QC_QUESTION = "mb-3 font-normal";
 const QC_CONTEXT = "mb-3 text-sm text-muted-foreground";
-const QC_OPTION_LIST = "-mx-4 flex flex-col divide-y divide-border/60 border-y border-border/60";
+const QC_OPTION_LIST = "-mx-4 flex flex-col divide-y divide-border/50! border-y border-border/60";
 const QC_OPTION_ROW = "flex items-start gap-3 px-4 py-2 text-left text-sm outline-none ring-inset transition-colors focus-visible:ring-1 focus-visible:ring-ring";
 const QC_OPTION_ALIGN = "mt-[max(0px,calc(var(--lh-prose-size)*0.75-0.5rem))]";
 const QC_OPTION_MARK = "flex size-4 shrink-0 items-center justify-center border";

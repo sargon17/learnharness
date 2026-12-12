@@ -186,7 +186,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 						<StatusBadge text="incorrect" color="var(--lh-error)" />
 					))}
 			</div>
-			<div ref={questionTextRef} className="mb-3 font-medium">
+			<div ref={questionTextRef} className="mb-3 font-normal">
 				<ToolContentResponse>{answer.questionText}</ToolContentResponse>
 			</div>
 			{parsedDetails && (

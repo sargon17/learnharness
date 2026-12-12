@@ -80,6 +80,7 @@
 	   change one, change both. (owner, typography round 4: snapped from
 	   the reskin's hand-tuned 16.5 to the ladder's 16.) */
 	--lh-prose-size: 16px;
+	--lh-question-size: max(12px, calc(var(--lh-prose-size) - 2px));
 	--lh-prose-leading: 1.5;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
@@ -190,6 +191,12 @@ body {
 	font-family: var(--font-prose);
 	font-size: var(--lh-prose-size);
 	line-height: var(--lh-prose-leading);
+}
+
+/* The off-screen layout probe must wrap at the same size as both cards. */
+[data-question-layout],
+[data-question-layout-probe] {
+	--lh-prose-size: var(--lh-question-size);
 }
 
 /* Transcript width (Appearance → Transcript width; session pages). The
