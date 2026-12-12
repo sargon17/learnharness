@@ -30,3 +30,7 @@ xai-credentials.json*
 .fresh-data/
 dist-client/
 dist-server/
+
+# Native macOS shell (scripts/build-native-macos.mjs): app output and the Node runtime cache
+/dist-native/
+/.cache/

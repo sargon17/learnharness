@@ -16,13 +16,13 @@ const endToEnd = (headers) => Object.fromEntries(Object.entries(headers).filter(
 
 /** /api goes to the server child unchanged (Host, the desktop secret header,
  *  bodies and SSE streams), waiting while the child still boots. */
-function forwardToServer(req, res, serverPort) {
+function forwardToServer(req, res, serverPort, apiHeaders = (headers) => headers) {
 	// Created before the wait: a window that gives up while the child boots never opens an upstream request.
 	const abort = new AbortController();
 	res.once("close", () => { if (!res.writableFinished) abort.abort(); });
 	serverPort.then((port) => {
 		if (abort.signal.aborted) return;
-		const upstream = http.request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: endToEnd(req.headers), signal: abort.signal }, (reply) => {
+		const upstream = http.request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: apiHeaders(endToEnd(req.headers), req), signal: abort.signal }, (reply) => {
 			res.writeHead(reply.statusCode, reply.statusMessage, endToEnd(reply.headers));
 			res.flushHeaders(); // an event stream opens before its first event
 			pipeline(reply, res, () => {}); // an upstream that dies mid-body destroys res: the client sees an error, not a clean end
@@ -37,8 +37,10 @@ function forwardToServer(req, res, serverPort) {
 
 /** Resolves the listening server. A busy or forbidden preferred port falls
  *  back to a random one. A child that never reports its port within
- *  portTimeoutMs gets every /api request answered 503. */
-function startFront({ serveSpa, serverPort, log, port = FRONT_PORT, portTimeoutMs = 30_000 }) {
+ *  portTimeoutMs gets every /api request answered 503. `apiHeaders` lets a
+ *  shell without per-request header hooks (the native macOS shell, which
+ *  uses WKWebView) attach the desktop capability here instead. */
+function startFront({ serveSpa, serverPort, log, port = FRONT_PORT, portTimeoutMs = 30_000, apiHeaders }) {
 	let timer;
 	const timeout = new Promise((_, reject) => {
 		timer = setTimeout(() => reject(new Error(`no port reported within ${portTimeoutMs / 1000} s`)), portTimeoutMs);
@@ -47,7 +49,7 @@ function startFront({ serveSpa, serverPort, log, port = FRONT_PORT, portTimeoutM
 	ready.catch((err) => log(`server unavailable: ${err?.message ?? err}`));
 	const front = http.createServer((req, res) => {
 		const pathname = req.url.split("?")[0];
-		if (pathname === "/api" || pathname.startsWith("/api/")) forwardToServer(req, res, ready);
+		if (pathname === "/api" || pathname.startsWith("/api/")) forwardToServer(req, res, ready, apiHeaders);
 		else serveSpa.then((serve) => serve(req, res), (err) => {
 			log(`shell failed: ${err?.stack ?? err}`);
 			res.writeHead(500).end();
@@ -64,4 +66,4 @@ function startFront({ serveSpa, serverPort, log, port = FRONT_PORT, portTimeoutM
 	});
 }
 
-module.exports = { startFront };
+module.exports = { startFront, FRONT_PORT };

@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { PATHS } from "../../../config.ts";
+import { bunStandalone } from "../../../lib/bun-standalone.ts";
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { standardFontsDir } from "./pdf-ops";
+import { loadPdfjs, pdfDocumentOptions } from "./pdf-ops";
 import { svgImageSource } from "../../../lib/svg-image-source";
 
 /**
@@ -165,6 +166,8 @@ export function browserServiceSpawnEnv(
  *  (plain node) the electron package resolves to the dev binary path. */
 export function browserServiceBinary(): string | null {
 	if (process.versions.electron) return process.execPath;
+	// The native macOS app (Bun executable) has no Chromium: system Chrome only.
+	if (bunStandalone) return null;
 	try {
 		const req = createRequire(import.meta.url);
 		const p = req("electron") as unknown as string;
@@ -651,12 +654,12 @@ async function renderPdfPages(
 	// that used to run in the Chrome shim tab; only the canvas host changed
 	// (Skia in-process instead of a DOM canvas). Text-side pdf tools never
 	// needed a browser; now renders don't either.
-	const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+	const pdfjs = await loadPdfjs();
 	const data = new Uint8Array(fs.readFileSync(path.resolve(pdfPath)));
 	// Standard-font data as a directory path (live-smoke finding 2026-09-19:
 	// without it pdfjs renders non-embedded standard fonts via fallback);
 	// verbosity 0 = errors only (JBIG2 noise on scanned PDFs).
-	const loadingTask = pdfjs.getDocument({ data, standardFontDataUrl: standardFontsDir(), verbosity: 0 });
+	const loadingTask = pdfjs.getDocument({ data, ...(await pdfDocumentOptions()) });
 	const doc = await loadingTask.promise;
 	try {
 		const out: RenderedPdfPage[] = [];

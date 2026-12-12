@@ -37,6 +37,8 @@
     "node_modules",
     "dist",
     "dist-client",
-    "dist-server"
+    "dist-server",
+    "dist-native",
+    ".cache"
   ]
 }
