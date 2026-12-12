@@ -1,5 +1,6 @@
 "use client";
 
+import { ButtonGroup } from "@/components/ui/button-group";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
@@ -271,7 +272,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 	};
 
 	return (
-		<div ref={containerRef} className="relative flex items-center gap-1.5" data-testid="model-control">
+		<ButtonGroup ref={containerRef} aria-label="Model and thinking level" className="relative" data-testid="model-control">
 			<Hint
 				label={effectiveId ? `${effectiveProvider ? `${effectiveProvider}:` : ""}${effectiveId}` : "Model selector"}
 				action="open-model-picker"
@@ -345,6 +346,6 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 					{error && <div className="mt-1 text-destructive">{error}</div>}
 				</MenuShell>
 			)}
-		</div>
+		</ButtonGroup>
 	);
 }

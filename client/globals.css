@@ -31,7 +31,7 @@
 }
 
 /* Palette (owner's hexes): main #141414, raised #1C1C1C, edges #434343.
-   Mono chrome = JetBrains Mono; prose = Source Sans 3; titles = CMU Serif.
+   Geist Sans for the UI and default reading face. Geist Mono for code.
    Dark is the default variant (:root) and the `.dark` class on <html>.
    THEMES (theme wave, 2026-11-04): the active theme's colors land as
    inline variables on <html> (src/http/spa.ts first paint, then the
@@ -80,6 +80,7 @@
 	   change one, change both. (owner, typography round 4: snapped from
 	   the reskin's hand-tuned 16.5 to the ladder's 16.) */
 	--lh-prose-size: 16px;
+	--lh-question-size: max(12px, calc(var(--lh-prose-size) - 2px));
 	--lh-prose-leading: 1.5;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
@@ -106,30 +107,17 @@
 	color-scheme: light;
 }
 
-/* CMU Serif bold (titles) — bundled local file, no CDN dependency. */
-@font-face {
-	font-family: "lh-cmu";
-	src: url("/fonts/cmunbx.ttf") format("truetype");
-	font-weight: 700;
-	font-style: normal;
-	font-display: swap;
-}
-
-/* The self-hosted loading faces (@fontsource-variable, imported in
-   client/main.tsx): no runtime call to any font CDN. */
+/* Keep the reading font independent of interface labels and code. */
 :root {
+	--font-geist: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-geist-mono: "Geist Mono Variable";
 	--font-jetbrains: "JetBrains Mono Variable";
 	--font-sans3: "Source Sans 3 Variable";
 }
 
 @theme inline {
-	/* Chrome/code = JetBrains Mono; sans surfaces follow the reading font
-	   (Source Sans 3 by default). The loading-face variables are declared
-	   in :root above (@fontsource-variable faces, imported by client/main.tsx).
-	   Keep the sans alias pointed at the RUNTIME prose token,
-	   not the loading face, so font-sans also honors Appearance changes. */
-	--font-ui: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
-	--font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+	--font-ui: var(--font-geist);
+	--font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 	--font-sans: var(--font-prose);
 	/* The modular type ladder — each size carries its own line-height.
 	   Component sizes must pull from this ladder. (owner, typography
@@ -138,9 +126,6 @@
 	   legibility floor; quiet labels get their quiet from color +
 	   tracking, not a notch of size. Reading prose = the 16px rung via
 	   --lh-prose-size.) */
-	/* --font-prose and --font-title live in the NON-inline @theme below:
-	   their utilities must read the runtime variables, not bake in the
-	   defaults and bypass the Appearance reading-font/serif overrides. */
 	--text-xs: 11px;
 	--text-xs--line-height: 1.4;
 	--text-sm: 12.5px;
@@ -189,6 +174,10 @@
 	border-color: var(--color-border);
 }
 
+.lh-layout-divider {
+	border-color: color-mix(in srgb, var(--border) 25%, transparent);
+}
+
 body {
 	background: var(--color-background);
 	color: var(--color-foreground);
@@ -196,12 +185,64 @@ body {
 }
 
 /* Teaching prose (the markdown renderer's container gets .lh-prose):
-   Source Sans 3 with the size/leading tokens; emphasis color bound to
+   Uses the reading size and leading tokens; emphasis color bound to
    the settings-ready tokens. */
 .lh-prose {
 	font-family: var(--font-prose);
 	font-size: var(--lh-prose-size);
 	line-height: var(--lh-prose-leading);
+}
+
+/* Keep the roomier leading local to chat text. Question cards and their
+   layout probes share the original reading metrics. */
+.lh-transcript-prose {
+	--lh-prose-leading: calc(27 / 16);
+}
+
+[data-session-messages] {
+	--lh-section-gap: 4rem;
+}
+
+.lh-transcript-prose > p:not(:last-child) {
+	margin-block-end: 1.5rem;
+}
+
+/* Markdown rules and headings can coincide. Give the next block a
+   single section gap and keep the first and last edges flush. */
+.lh-transcript-prose > hr {
+	display: none;
+}
+
+.lh-transcript-prose > :not(hr) ~ hr + *,
+.lh-transcript-prose > :not(hr) ~ :is(h1, h2, h3, h4, h5, h6) {
+	margin-block-start: var(--lh-section-gap);
+}
+
+.lh-transcript-prose > :is(h1, h2, h3, h4, h5, h6):not(:last-child) {
+	margin-block-end: 1rem;
+}
+
+.lh-transcript-prose > :has(+ hr:last-child) {
+	margin-block-end: 0;
+}
+
+/* The flex gap already contributes 8px. Replace the neighboring blocks'
+   own margins so cards and prose get the same section spacing. */
+.lh-transcript-parts > .lh-phase-label,
+.lh-transcript-parts > :has(+ :is(.lh-transcript-step, .lh-phase-label)) {
+	margin-block-end: 0;
+}
+
+.lh-transcript-parts > .lh-phase-label,
+.lh-transcript-parts > .lh-phase-label + *,
+.lh-transcript-parts > :not(.lh-transcript-step) ~ .lh-transcript-step + :not(.lh-transcript-step) {
+	margin-block-start: calc(var(--lh-section-gap) - 0.5rem);
+}
+
+/* The off-screen layout probe must wrap at the same size as both cards. */
+[data-question-layout],
+[data-question-layout-probe] {
+	--lh-prose-size: var(--lh-question-size);
 }
 
 /* Transcript width (Appearance → Transcript width; session pages). The
@@ -214,14 +255,8 @@ body {
 	max-width: calc(var(--lh-transcript-max) + 1rem);
 }
 
-/* Session-name weight (owner, fix wave round 3): with the serif toggle
-   OFF, --font-title resolves to the prose font — Source Sans 3 is loaded
-   as a VARIABLE font, and without an explicit weight the titles render at
-   400, a whisper next to CMU's bold-only face. Request 900: the variable
-   font takes it, and CMU (a single 700 face) snaps to its nearest
-   available weight — the same rendering it already had. */
 .font-title {
-	font-weight: 900;
+	font-weight: 600;
 }
 
 .lh-prose :where(strong, b) {
@@ -243,14 +278,42 @@ body {
 	padding-left: 1.5rem;
 }
 
-/* Markdown headings render at the font's BLACK weight (owner ask,
-   2026-09-19) — 900, not streamdown's font-semibold 600. The variable
-   Source Sans 3 axis spans 200–900 (next/font loads the full range), so
-   900 draws the real Black cut. Unlayered CSS beats the utility layer;
-   :where keeps specificity zero. Chrome titles (CMU Serif) don't live
-   under .lh-prose and stay untouched. */
+/* Heading weight follows Appearance, including on streamed Markdown. */
 .lh-prose :where(h1, h2, h3, h4, h5, h6) {
 	font-weight: var(--lh-heading-weight, 900);
+}
+
+[data-session-surface] {
+	--session-header-height: 2.75rem;
+}
+
+.lh-session-header {
+	height: var(--session-header-height);
+}
+
+.lh-session-header::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 -1rem;
+	z-index: -1;
+	pointer-events: none;
+	background: linear-gradient(to bottom, var(--background), color-mix(in srgb, var(--background) 96%, transparent) 55%, transparent);
+}
+
+/* Find inserts a toolbar between the header and body and needs its own space. */
+.lh-session-header + .lh-session-body {
+	margin-top: calc(-1 * var(--session-header-height));
+}
+
+.lh-session-header + .lh-session-body [data-session-messages] {
+	padding-top: calc(var(--session-header-height) + 1rem);
+}
+
+@supports (corner-shape: superellipse(2)) {
+	.lh-composer {
+		border-radius: 22px;
+		corner-shape: superellipse(2);
+	}
 }
 
 /* lh-input (owner, typography round 2): lh-prose's 1.5 READING leading
@@ -811,12 +874,10 @@ body {
 	display: none;
 }
 
-/* Runtime font contracts: Appearance overrides the reading family and,
-   independently, whether titles use serif or the reading family. Non-inline
-   utilities read these vars; Source Sans 3 remains the default/loading face. */
+/* Reading-font overrides apply to prose without restyling titles. */
 @theme {
-	--font-prose: var(--font-sans3), ui-sans-serif, system-ui, sans-serif;
-	--font-title: "lh-cmu", serif;
+	--font-prose: var(--font-geist);
+	--font-title: var(--font-ui);
 }
 
 /* Card enter (owner round, 2026-10-05): the transcript cards' one-shot

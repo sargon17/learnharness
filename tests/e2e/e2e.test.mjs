@@ -142,6 +142,171 @@ test("browser: pages render without errors", async (t) => {
 	});
 });
 
+test("browser: Home and both drafts share one aligned prompt input", async () => {
+	const editor = '[data-slot="input-group"] [data-slot="input-group-control"]';
+	for (const route of ["/", "/chat/new", "/chat/new?mode=practice"]) {
+		await visit(route, editor);
+		await page.evaluate(() => document.fonts.ready);
+		assert.deepEqual(await page.$eval(editor, el => {
+			const send = el.closest("form").querySelector("button[type=submit]");
+			const center = element => element.getBoundingClientRect().top + element.offsetHeight / 2;
+			return [getComputedStyle(el).fontSize, center(el) - center(send), send.disabled];
+		}), ["14px", 0, true]);
+		await page.click(editor);
+		await page.keyboard.type("First");
+		await page.keyboard.down("Shift");
+		await page.keyboard.press("Enter");
+		await page.keyboard.up("Shift");
+		await page.keyboard.type("Second");
+		assert.match(await page.$eval(editor, el => el.innerText), /First\n+Second/);
+		assert.equal(await page.$eval(editor, el => el.closest("form").querySelector("button[type=submit]").disabled), false);
+		assert.deepEqual(problems, []);
+	}
+});
+
+test("browser: grouped graph actions open the file menu and chain table", async () => {
+	const group = '[data-slot="button-group"][aria-label="Knowledge graph actions"]';
+	await visit("/", group);
+	assert.deepEqual(await page.$$eval(group + " button", buttons => buttons.map(el => el.dataset.testid)), ["open-chain-table", "import-notes"]);
+	await page.click('[data-testid="import-notes"]');
+	await page.waitForSelector('[role="menuitem"]');
+	await page.keyboard.press("Escape");
+	await page.click('[data-testid="open-chain-table"]');
+	await page.waitForSelector('[data-testid="chain-table-close"]');
+	await page.click('[data-testid="chain-table-close"]');
+	assert.deepEqual(problems, []);
+});
+
+test("browser: unfiled threads have a single inset and the session header stays compact", async () => {
+	const row = `[data-session-id="${CHATS.teach}"]`;
+	await visit(`/chat/${CHATS.teach}`, '[data-testid="user-message"]');
+	await page.waitForSelector(row);
+	assert.deepEqual(await page.$eval(".lh-session-header", el => {
+		const body = el.parentElement.querySelector(".lh-session-body");
+		return [el.offsetHeight, getComputedStyle(el).borderBottomWidth,
+			body.getBoundingClientRect().top, getComputedStyle(el, "::before").backgroundImage.includes("linear-gradient")];
+	}), [44, "0px", 0, true]);
+	assert.deepEqual(await page.$eval(row, el => {
+		const title = el.querySelector("span");
+		return [title.getBoundingClientRect().left - el.closest("section").getBoundingClientRect().left,
+			getComputedStyle(title).fontSize, Boolean(el.title), el.getAttribute("aria-label") === el.title];
+	}), [12, "14px", true, true]);
+	assert.deepEqual(await page.$eval("[data-plugin-chrome-title]", el => {
+		const style = getComputedStyle(el);
+		return [style.fontSize, style.fontWeight];
+	}), ["14px", "600"]);
+	for (const name of ["plan-chip", "coverage-ring", "phase-chip", "dictation-toggle"]) {
+		assert.equal(await page.$(`[data-testid="${name}"]`), null, name);
+	}
+});
+
+test("browser: sidebar actions keep setup separate from the composer and preserve drafts", async () => {
+	const provider = 'aside [data-testid="setup-cta-keys"]';
+	const field = '[data-slot="input-group-control"]';
+	await visit("/chat/new", provider);
+	assert.equal(await page.$$eval('[data-testid="setup-cta-keys"]', buttons => buttons.length), 1);
+	assert.ok(await page.$eval(provider, el => el.getBoundingClientRect().bottom <= document.querySelector('[data-testid="settings-entry"]').getBoundingClientRect().top));
+	assert.ok(await page.$eval('[aria-label="Search sessions"]', el => el.getBoundingClientRect().top >= document.querySelector('[aria-label="Close sidebar"]').getBoundingClientRect().bottom));
+	for (const section of ["teach", "practice"]) {
+		const selector = '[aria-controls="threads-' + section + '"]';
+		assert.ok(await page.$eval(selector, el => el.firstChild.nodeType === Node.TEXT_NODE && el.lastElementChild.matches("svg")));
+		await page.hover(selector);
+		assert.equal(await page.$eval(selector, el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+	}
+	await page.click(field);
+	await page.keyboard.type("Keep my draft");
+	await page.click(provider);
+	await page.waitForSelector('[data-testid="setup-dialog"]', { visible: true });
+	await page.keyboard.press("Escape");
+	await page.waitForSelector('[data-testid="setup-dialog"]', { hidden: true });
+	assert.equal(await page.$eval(field, el => el.innerText), "Keep my draft");
+	assert.deepEqual(problems, []);
+});
+
+test("browser: sidebar groups sessions, remembers folds and searches across modes", async () => {
+	const teach = '[aria-controls="threads-teach"]';
+	const practice = '[aria-controls="threads-practice"]';
+	const row = (mode) => `#threads-${mode} [data-session-id="${CHATS[mode]}"]`;
+	const search = '[data-testid="session-search"]';
+	await visit("/", row("teach"));
+	await page.waitForSelector(row("practice"), { visible: true });
+	assert.equal(await page.$(search), null);
+	assert.equal(await page.$('[data-testid="session-kind-filter"]'), null);
+	assert.equal(await page.$(`#threads-teach [data-session-id="${CHATS.practice}"]`), null);
+	await page.click(teach);
+	await page.waitForSelector(row("teach"), { hidden: true });
+	await visit("/", row("practice"));
+	assert.equal(await page.$eval(teach, el => el.getAttribute("aria-expanded")), "false");
+	assert.equal(await page.$eval(practice, el => el.getAttribute("aria-expanded")), "true");
+	await page.click('button[aria-label="Search sessions"]');
+	await page.waitForSelector(search + ":focus");
+	await page.keyboard.type("test session");
+	await page.waitForSelector(row("teach"), { visible: true });
+	await page.waitForSelector(row("practice"), { visible: true });
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await page.waitForSelector('#threads-practice [data-testid="session-row-kbd"]');
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(search, { hidden: true });
+	assert.equal(await page.$eval(teach, el => el.getAttribute("aria-expanded")), "false");
+	await page.click(teach);
+	await page.keyboard.down("Control");
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("f");
+	await page.keyboard.up("Shift");
+	await page.keyboard.up("Control");
+	await page.waitForSelector(search + ":focus");
+	assert.equal(await page.$eval(search, el => el.value), "");
+	await page.keyboard.type("ask a few questions");
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(id => location.pathname === "/chat/" + id, {}, CHATS.practice);
+	await page.click('button[aria-label="Search sessions"]');
+	await page.click('[data-testid="new-session"]');
+	await page.waitForSelector('[data-placeholder="What do you want to learn?"]');
+	await page.click('[data-testid="new-session-practice"]');
+	await page.waitForSelector('[data-placeholder="What do you want to practice?"]');
+	assert.deepEqual(problems, []);
+});
+
+test("browser: a shared folder keeps each mode’s sessions separate on drag and rename", async () => {
+	await visit("/", '[data-testid="sidebar-add-folder"]');
+	await page.click('[data-testid="sidebar-add-folder"]');
+	await page.waitForSelector('[data-testid="sidebar-new-folder-row"] input:focus');
+	await page.keyboard.type("Shared topics");
+	await page.keyboard.press("Enter");
+	const folder = '[aria-label="Expand folder Shared topics"]';
+	await page.waitForSelector("#threads-teach " + folder);
+	await page.waitForSelector("#threads-practice " + folder);
+	const dragToFolder = async (mode) => {
+		const source = await page.waitForSelector(`[data-source-drag-row="${CHATS[mode]}"]`);
+		const target = await page.waitForSelector("#threads-teach " + folder);
+		const start = await source.clickablePoint();
+		const end = await target.clickablePoint();
+		await page.mouse.move(start.x, start.y);
+		await page.mouse.down();
+		await page.mouse.move(end.x, end.y, { steps: 12 });
+		await page.mouse.up();
+		await page.waitForSelector(`[data-session-id="${CHATS[mode]}"]`, { hidden: true });
+	};
+	await dragToFolder("teach");
+	await dragToFolder("practice");
+	await page.click("#threads-practice " + folder);
+	for (const mode of ["teach", "practice"]) {
+		const rows = `#threads-${mode} [data-testid^="sidebar-folder-branch-"] [data-session-id]`;
+		await page.waitForSelector(rows);
+		assert.deepEqual(await page.$$eval(rows, els => els.map(el => el.dataset.sessionId)), [CHATS[mode]]);
+	}
+	await page.click('#threads-practice [aria-label="Collapse folder Shared topics"]', { button: "right" });
+	await page.waitForSelector('[data-testid="folder-ctx-rename"]');
+	await page.click('[data-testid="folder-ctx-rename"]');
+	await page.waitForSelector("#threads-practice input:focus");
+	assert.equal(await page.$("#threads-teach input"), null);
+	await page.keyboard.type("Shared folder");
+	await page.keyboard.press("Enter");
+	for (const mode of ["teach", "practice"]) await page.waitForSelector(`#threads-${mode} [aria-label="Collapse folder Shared folder"]`);
+	assert.deepEqual(problems, []);
+});
+
 test("browser: settings dialog opens with mod+, and every section renders", async () => {
 	await visit("/chat/new", '[data-placeholder="What do you want to learn?"]');
 	problems.length = 0;
@@ -164,6 +329,104 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 	assert.deepEqual(problems, [], "errors while browsing settings");
 	await page.keyboard.press("Escape");
 	await page.waitForSelector('[data-testid="settings-dialog"]', { hidden: true });
+});
+
+test("browser: question text follows reading size, options have no dividers and answers grow", async () => {
+	// Replay the teaching fixture up to its first multiple-choice prompt.
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
+	const end = chat.messages.findIndex(m => m.toolName === "ask_user_question");
+	assert.ok(end > 0);
+	chat.id = "chat_question_01234567";
+	chat.messages = chat.messages.slice(0, end);
+	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
+	await visit("/chat/" + chat.id, "[data-question-options]");
+	const metrics = await page.evaluate(() => {
+		const question = document.querySelector("[data-question-part] .lh-prose");
+		const option = document.querySelector('[data-kbdrow="0"]');
+		const sizes = () => [question, option.querySelector(".lh-prose"), document.querySelector("[data-testid=thinking-field] [data-file-path-input]")]
+			.map(el => getComputedStyle(el).fontSize);
+		const defaults = sizes();
+		document.documentElement.style.setProperty("--lh-prose-size", "20px");
+		return { defaults, enlarged: sizes(), weight: getComputedStyle(question).fontWeight,
+			dividers: [option, option.parentElement, document.querySelector("[data-testid=question-dock] form")].flatMap(el => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).borderBottomWidth]) };
+	});
+	assert.deepEqual(metrics.defaults, ["14px", "14px", "14px"]);
+	assert.deepEqual(metrics.enlarged, ["18px", "18px", "18px"]);
+	assert.equal(metrics.weight, "400");
+	assert.deepEqual(metrics.dividers, Array(6).fill("0px"));
+	const editor = '[data-testid="thinking-field"] [data-file-path-input]';
+	const height = () => page.$eval(editor, el => el.offsetHeight);
+	await page.click(editor);
+	const single = await height();
+	await page.keyboard.type("First");
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("Enter");
+	await page.keyboard.up("Shift");
+	await page.keyboard.type("Second");
+	assert.ok(await height() > single);
+	await page.keyboard.down("Control");
+	await page.keyboard.press("a");
+	await page.keyboard.up("Control");
+	await page.keyboard.press("Backspace");
+	assert.equal(await height(), single);
+	assert.deepEqual(problems, []);
+});
+
+test("browser: chat separates sections with whitespace and keeps paragraph and message gaps distinct", async () => {
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
+	chat.id = "chat_spacing_01234567";
+	chat.messages = [chat.messages[0], chat.messages.at(-1)];
+	chat.messages[1].content = [{ type: "text", text: "First paragraph.\n\nSecond paragraph.\n\n## Next section\n\nBody.\n\n---\n\n## Another section\n\nMore text.\n\n---\n\nLast paragraph." }];
+	chat.messages.push({ ...chat.messages[1], id: "next-step", content: [{ type: "text", text: "Next step." }] });
+	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
+	await visit("/chat/" + chat.id, ".lh-source-passage h2 + p");
+	const metrics = await page.evaluate(() => {
+		const user = document.querySelector('[data-testid="user-message"]');
+		const [prose, nextStep] = document.querySelectorAll(".lh-source-passage .lh-prose");
+		const [first, second, heading, body, rule, next, more, anotherRule, last] = prose.children;
+		const gap = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+		const lines = [user.querySelector(".lh-prose"), first].map(el => getComputedStyle(el).lineHeight);
+		const gaps = [gap(first, second), gap(second, heading), gap(heading, body), gap(user, user.nextElementSibling),
+			gap(body, next), gap(more, last), gap(last, nextStep)];
+		const rules = [rule, anotherRule].map(el => getComputedStyle(el).display);
+		const separators = document.querySelectorAll("[data-session-messages] [data-slot=separator]").length;
+		document.documentElement.style.setProperty("--lh-prose-size", "20px");
+		return { lines, gaps, rules, separators, enlarged: getComputedStyle(first).lineHeight };
+	});
+	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [24, 64, 16, 48, 64, 64, 64], rules: ["none", "none"], separators: 0, enlarged: "33.75px" });
+});
+
+test("browser: lesson text aligns with the composer by default and wider choices survive reload", async () => {
+	const route = `/chat/${CHATS.teach}`;
+	const column = "[data-session-messages]";
+	await visit(route, column);
+	const width = () => page.$eval(column, el => el.getBoundingClientRect().width);
+	const initial = await width();
+	assert.equal(initial, 752); // 704px of text plus the transcript's two 24px gutters
+	assert.equal(await page.$eval(column, el => {
+		const rect = el.getBoundingClientRect();
+		const body = el.closest(".lh-session-body").getBoundingClientRect();
+		return rect.left - body.left === body.right - rect.right;
+	}), true);
+	const choose = async (key) => {
+		await page.click('[data-testid="settings-entry"]');
+		await page.waitForSelector('[data-testid="settings-nav-appearance"]');
+		await page.click('[data-testid="settings-nav-appearance"]');
+		const slider = '[data-testid="input-transcript-width"]';
+		await page.waitForSelector(slider);
+		await page.focus(slider);
+		const saved = page.waitForResponse(r => r.url().endsWith("/api/settings/appearance") && r.request().method() === "PUT");
+		await page.keyboard.press(key);
+		assert.ok((await saved).ok());
+		await visit(route, column);
+	};
+	await choose("ArrowRight");
+	assert.equal(await width(), initial + 32);
+	await choose("End");
+	assert.equal(await page.$eval(column, el => getComputedStyle(el).maxWidth), "none");
+	assert.ok(await width() > initial + 32);
+	await choose("Home");
+	assert.equal(await width(), initial);
 });
 
 // ---- API sweep (after the browser tests: it mutates the throwaway data dir) ----

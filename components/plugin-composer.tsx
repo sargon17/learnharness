@@ -3,6 +3,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { PluginComposerProps, PluginDictationProps, PluginStandardComposerProps } from "@/src/core";
 import { Composer } from "@/components/composer";
+import { PromptInput } from "@/components/ai-elements/prompt-input";
 import type { Dictation } from "@/components/dictation";
 import { claimPluginInputFocus, PluginDictationControl, usePluginDictation } from "@/components/plugin-dictation";
 import { PluginModelPicker, PluginThinkingPicker, type PickerCommand } from "@/components/plugin-model-picker";
@@ -90,10 +91,10 @@ export function PluginStandardComposer({ composer, model, thinking, dictation: d
 		});
 	});
 	return <div ref={root} data-plugin-standard-composer="">
-		<div className="overflow-hidden rounded-2xl border bg-card shadow-lg">
+		<PromptInput>
 			<PluginComposer {...composer} canSend={composer.canSend ?? (composer.value.trim().length > 0 || dictation.active)}
 				onSend={async () => { await dictation.finish(); await latest.current.composer.onSend(); }} onError={onError} />
-		</div>
+		</PromptInput>
 		{/* Like the native dock, controls sit below the text-only shell. */}
 		<div className="flex items-center gap-1.5 px-3 pt-2 font-ui text-xs text-muted-foreground">
 			<PluginDictationControl dictation={dictation} disabled={dictationProps.disabled} />

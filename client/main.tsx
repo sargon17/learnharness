@@ -1,3 +1,5 @@
+import "@fontsource-variable/geist/wght.css";
+import "@fontsource-variable/geist-mono/wght.css";
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "@fontsource-variable/source-sans-3/wght.css";
 import "katex/dist/katex.min.css";

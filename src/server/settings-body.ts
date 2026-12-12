@@ -196,8 +196,8 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 		}
 		copyBooleans(raw, settings, ["codeLigatures", "sessionNameSerif", "compactSessionList"]);
 		if (raw.transcriptMaxWidth !== undefined) {
-			must(isTranscriptMaxWidth(raw.transcriptMaxWidth), `transcriptMaxWidth must be an even integer between ${TRANSCRIPT_WIDTH_MIN_REM} and ${TRANSCRIPT_WIDTH_MAX_REM} (rem); omit it for Full`);
-			settings.transcriptMaxWidth = raw.transcriptMaxWidth as number;
+			must(isTranscriptMaxWidth(raw.transcriptMaxWidth), `transcriptMaxWidth must be an even integer between ${TRANSCRIPT_WIDTH_MIN_REM} and ${TRANSCRIPT_WIDTH_MAX_REM} (rem) or null for Full`);
+			settings.transcriptMaxWidth = raw.transcriptMaxWidth;
 		}
 		copyBooleans(raw, settings, ["adaptiveQuestions"]);
 		if (raw.mdRendering !== undefined) {

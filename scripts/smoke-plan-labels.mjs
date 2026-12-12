@@ -60,7 +60,7 @@ const HARD_TITLES = [
 // (components/settings/appearance.tsx appearanceVars): one setProperty of
 // --font-prose on <html>. JetBrains Mono rides its bundled face.
 const FONTS = [
-	["default (Source Sans 3)", null],
+	["default (Geist Sans)", null],
 	["JetBrains Mono", '"JetBrains Mono", var(--font-jetbrains)'],
 	["Georgia", '"Georgia"'],
 	["Verdana", '"Verdana"'],
@@ -234,7 +234,7 @@ async function setFont(page, stack, size) {
 	await page.evaluate(
 		(s, z) => {
 			const style = document.documentElement.style;
-			if (s) style.setProperty("--font-prose", `${s}, var(--font-sans3), ui-sans-serif, system-ui, sans-serif`);
+			if (s) style.setProperty("--font-prose", `${s}, var(--font-geist)`);
 			else style.removeProperty("--font-prose");
 			let rule = document.getElementById("smoke-label-size");
 			if (!rule) {
@@ -259,7 +259,7 @@ async function setFont(page, stack, size) {
 
 /** Pick through the real appearance UI; do not wait for fonts here, since
  * the delayed-load regression needs to inspect the fallback layout first. */
-async function pickReadingFont(page, family) {
+async function pickReadingFont(page, family, cssFamily = family) {
 	const click = async (sel) => (await page.waitForSelector(sel, { visible: true, timeout: 30_000 })).click();
 	await click("[data-testid=settings-entry]");
 	await click("[data-testid=settings-nav-appearance]");
@@ -270,7 +270,7 @@ async function pickReadingFont(page, family) {
 	await page.keyboard.press("Enter");
 	await saved;
 	await page.keyboard.press("Escape");
-	await page.waitForFunction((f) => getComputedStyle(document.querySelector('[data-testid=plan-block-full] svg[aria-label="Plan diagram"]')).fontFamily.includes(f), {}, family);
+	await page.waitForFunction((f) => getComputedStyle(document.querySelector('[data-testid=plan-block-full] svg[aria-label="Plan diagram"]')).fontFamily.includes(f), {}, cssFamily);
 	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
@@ -351,7 +351,7 @@ async function checkFontInvalidation(page, origin) {
 
 	// Start from a different sentinel so this case isolates the subsequent
 	// load notification, rather than depending on the settings regression.
-	await pickReadingFont(page, "Source Sans 3");
+	await pickReadingFont(page, "Geist Sans", "Geist Variable");
 	await settle(page);
 	// Hold just this local font request so fallback is measured before the
 	// real W glyph loads. No further setting, resize or reload may rescue it.
@@ -460,7 +460,8 @@ async function main() {
 
 		// 2. Popup (the live plan) on the hard titles, default + mono + big.
 		await openChat(page, origin, HARD_CHAT);
-		await page.click("[data-testid=plan-chip]");
+		await page.focus("[data-testid=plan-block-full]");
+		await page.keyboard.press("Enter");
 		await page.waitForSelector("[data-testid=plan-popup] svg[aria-label='Plan diagram']");
 		for (const [name, stack, size] of [["default", null, null], ["JetBrains Mono", FONTS[1][1], null], ["JetBrains Mono", FONTS[1][1], "24px"]]) {
 			await setFont(page, stack, size);

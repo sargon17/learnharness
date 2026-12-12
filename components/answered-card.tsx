@@ -13,7 +13,11 @@ import { ToolContentResponse } from "@/components/ai-elements/message";
 import type { QuestionAnswerData } from "@/src/core";
 import { answeredOptionLetters, answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core";
 import { useAppearance } from "@/components/settings/appearance";
-import { questionCardLabel, questionCardStandIn } from "@/components/question-dock";
+import {
+	questionCardLabel, questionCardStandIn,
+	QC_OPTION_LIST, QC_OPTION_CONTENT, QC_OPTION_MARK, QC_OPTION_ALIGN, QC_OPTION_LETTER,
+	QC_CONFIDENCE_ROW, QC_CONFIDENCE_LABEL, QC_CONFIDENCE_VALUE,
+} from "@/components/question-dock";
 import {
 	ANSWER_COLUMN_INSET_CSS,
 	COLUMN_GAP_CSS,
@@ -154,7 +158,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 		    ThinkingBlock, instead of an inset inside the answer. Same muted
 		    rail as before; the label is now plain "Your thinking". */}
 		{(answer.readingThinking || answer.images?.readingThinking?.length) && (
-			<ThinkingBlock testId="reading-thinking-block" label="YOUR THINKING" text={answer.readingThinking ?? ""} images={answer.images?.readingThinking} />
+			<ThinkingBlock testId="reading-thinking-block" text={answer.readingThinking ?? ""} images={answer.images?.readingThinking} />
 		)}
 		{/* [&>*:last-child]:mb-0 (owner round, 2026-10-07): on ask cards the
 		    thinking row is the last child — its my-3 stacked with the card's
@@ -162,7 +166,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 		    the bottom rhythm when a row ends the card. */}
 		<div
 			ref={cardRef}
-			className="rounded-xl border bg-card p-4 text-card-foreground [&>*:last-child]:mb-0"
+			className="lh-composer overflow-hidden rounded-2xl border bg-card px-4 py-3 text-card-foreground [&>*:last-child]:mb-0"
 			data-testid="answered-card"
 			data-question-layout={columns ? "columns" : "stacked"}
 		>
@@ -172,7 +176,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			    card is exactly the stacked one. */}
 			<div className={columns ? "grid" : "contents"} style={columnStyle}>
 			<div ref={questionColRef} className={columns ? "min-w-0 [&>*:last-child]:mb-0" : "contents"}>
-			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
 				{/* The tool's OWN name first (owner 2026-10-09): probe-phase
 			    cards label Probe/Recall — the phase boundary visible in the
 			    transcript. No `tool` on old records: kind labels as before. */}
@@ -186,7 +190,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 						<StatusBadge text="incorrect" color="var(--lh-error)" />
 					))}
 			</div>
-			<div ref={questionTextRef} className="mb-3 font-medium">
+			<div ref={questionTextRef} className="mb-3 font-normal">
 				<ToolContentResponse>{answer.questionText}</ToolContentResponse>
 			</div>
 			{parsedDetails && (
@@ -200,41 +204,24 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			<div className={columns ? "flex min-w-0 flex-col justify-center" : "contents"}>
 
 			{((answer.options?.length ?? 0) > 0 || answer.other) && (
-				<div ref={optionsRef} className="flex flex-col gap-1.5 text-sm">
+				<div ref={optionsRef} className={QC_OPTION_LIST}>
 					{answer.options?.map((opt) => {
 						const sel = selectedIdx.has(opt.index);
 						const key = isQuiz && correctIdx.has(opt.index);
 						const letter = optionLetters.get(opt.index);
+						const mark = isQuiz && (key || sel) ? (key ? "check" : "x") : undefined;
 						return (
-							<div
-								key={opt.index}
-								className={cn(
-									"flex items-center gap-2 rounded-lg border px-3 py-1.5",
-									sel && key && "border-success/60 bg-success/10",
-									sel && !key && isQuiz && "border-error/60 bg-error/10",
-									sel && !isQuiz && "border-primary bg-accent",
-									!sel && key && "border-success/40",
-								)}
-							>
-								{letter && <span data-option-letter={letter} className="w-3 shrink-0 text-center text-xs font-medium text-muted-foreground/70">{letter}</span>}
-								{isQuiz && (
-									// Zapf-Dingbats-derived SVG outlines — the exact LaTeX \ding{51}/
-									// \ding{55} hand-drawn shapes (owner, round 6); see ui/glyph-mark.
-									<span
-										aria-hidden
-										data-mark={sel && key ? "check" : sel && !key ? "x" : !sel && key ? "check" : undefined}
-										className={cn(
-											"flex shrink-0 items-center",
-											sel && key && "text-success",
-											sel && !key && "text-error",
-											!sel && key && "text-success",
-										)}
-									>
-										{/* Owner round 8: a touch smaller than the text (size-4→size-3.5,
-											   ≈14px vs the 16px row) while centered. */}
-										{(key || sel) && <GlyphMark kind={key ? "check" : "x"} className="size-3.5" />}
-									</span>
-								)}
+							<div key={opt.index} className={cn(
+								QC_OPTION_CONTENT,
+								sel && (isQuiz ? key ? "bg-success/10" : "bg-error/10" : "bg-accent"),
+							)}>
+								<span className={cn(
+									QC_OPTION_MARK, QC_OPTION_ALIGN, multiSelect ? "rounded-sm" : "rounded-full",
+									sel ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40 text-muted-foreground/70",
+								)}>
+									{letter ? <span data-option-letter={letter} className={QC_OPTION_LETTER}>{letter}</span>
+										: sel && <span className="size-1.5 rounded-full bg-current" />}
+								</span>
 								<span data-answered-option-label="" className={cn(!sel && "text-muted-foreground")}>
 									<ToolContentResponse>{opt.label}</ToolContentResponse>
 									{descByIndex.get(opt.index) && (
@@ -246,6 +233,10 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 										</ToolContentResponse>
 									)}
 								</span>
+								{mark && <span aria-hidden data-mark={mark}
+									className={cn("ml-auto shrink-0", QC_OPTION_ALIGN, key ? "text-success" : "text-error")}>
+									<GlyphMark kind={mark} className="size-3.5" />
+								</span>}
 							</div>
 						);
 					})}
@@ -255,9 +246,12 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 					{answer.other && (
 						<div
 							data-testid="answered-other"
-							className="flex items-center gap-2 rounded-lg border border-primary bg-accent px-3 py-1.5"
+							className={cn(QC_OPTION_CONTENT, "bg-accent")}
 						>
-							<span>“<PathText text={answer.other} />”</span>
+							<span className={cn(QC_OPTION_MARK, QC_OPTION_ALIGN, multiSelect ? "rounded-sm" : "rounded-full", "bg-primary text-primary-foreground")}>
+								<span className="size-1.5 rounded-full bg-current" />
+							</span>
+							<span className="lh-prose">“<PathText text={answer.other} />”</span>
 						</div>
 					)}
 				</div>
@@ -274,10 +268,11 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			    ask never had one, and records from before the feature carry no
 			    field — nothing to show, nothing rendered. */}
 			{isQuiz && answer.confidence != null && (
-				<div className="mt-3 flex items-center gap-3" data-testid="answered-confidence">
-					<ConfidenceRail value={answer.confidence} className="min-w-0 flex-1" />
+				<div className={cn(QC_CONFIDENCE_ROW, "py-3")} data-testid="answered-confidence">
+					<span className={cn(QC_CONFIDENCE_LABEL, "text-muted-foreground")}>Confidence</span>
+					<ConfidenceRail value={answer.confidence} className="mx-2 min-w-0 flex-1" />
 					{/* Sized for "100%", shorter values centered (as on the question card). */}
-					<span className="w-[4ch] shrink-0 text-center font-mono text-sm tabular-nums text-muted-foreground">
+					<span className={cn(QC_CONFIDENCE_VALUE, "text-muted-foreground")}>
 						{answer.confidence}%
 					</span>
 				</div>
@@ -295,7 +290,6 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 				    the accent lift read too light); rail only, heights identical. */
 				<ThinkingBlock
 					testId="your-thinking"
-					label="YOUR THINKING"
 					text={answer.thinking ?? answer.note ?? ""}
 					images={answer.images?.thinking}
 					inCard
