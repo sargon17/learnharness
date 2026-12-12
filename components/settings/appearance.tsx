@@ -57,7 +57,7 @@ export function resolveAppearance(delta: AppearanceSettings | undefined) {
 		proseFontSize: delta?.proseFontSize ?? f.proseFontSize,
 		codeLigatures: delta?.codeLigatures ?? f.codeLigatures,
 		compactSessionList: delta?.compactSessionList ?? f.compactSessionList,
-		transcriptMaxWidth: delta?.transcriptMaxWidth ?? f.transcriptMaxWidth,
+		transcriptMaxWidth: delta?.transcriptMaxWidth === undefined ? f.transcriptMaxWidth : delta.transcriptMaxWidth,
 		adaptiveQuestions: delta?.adaptiveQuestions ?? f.adaptiveQuestions,
 		mdRendering: {
 			headingWeight: delta?.mdRendering?.headingWeight ?? f.mdRendering.headingWeight,
@@ -99,8 +99,7 @@ export function appearanceVars(
 	// Code surfaces opt in to this token; never change prose or UI shaping.
 	// "normal" permits the font's behavior rather than forcing glyph joining.
 	vars["--lh-code-ligatures"] = a.codeLigatures ? "normal" : "none";
-	// The session transcript's maximum width (rem). Absent = Full: the
-	// stylesheet's `none` returns, exactly today's full-width column.
+	// Full removes the CSS variable so the column has no width limit.
 	if (a.transcriptMaxWidth !== null) vars["--lh-transcript-max"] = `${a.transcriptMaxWidth}rem`;
 	// Markdown heading weight (the emphasis inks ride the theme colors).
 	vars["--lh-heading-weight"] = String(a.mdRendering.headingWeight);

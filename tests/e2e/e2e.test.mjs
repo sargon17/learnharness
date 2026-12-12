@@ -372,6 +372,39 @@ test("browser: question text follows reading size, options have no dividers and 
 	assert.deepEqual(problems, []);
 });
 
+test("browser: lesson text aligns with the composer by default and wider choices survive reload", async () => {
+	const route = `/chat/${CHATS.teach}`;
+	const column = "[data-session-messages]";
+	await visit(route, column);
+	const width = () => page.$eval(column, el => el.getBoundingClientRect().width);
+	const initial = await width();
+	assert.equal(initial, 752); // 704px of text plus the transcript's two 24px gutters
+	assert.equal(await page.$eval(column, el => {
+		const rect = el.getBoundingClientRect();
+		const body = el.closest(".lh-session-body").getBoundingClientRect();
+		return rect.left - body.left === body.right - rect.right;
+	}), true);
+	const choose = async (key) => {
+		await page.click('[data-testid="settings-entry"]');
+		await page.waitForSelector('[data-testid="settings-nav-appearance"]');
+		await page.click('[data-testid="settings-nav-appearance"]');
+		const slider = '[data-testid="input-transcript-width"]';
+		await page.waitForSelector(slider);
+		await page.focus(slider);
+		const saved = page.waitForResponse(r => r.url().endsWith("/api/settings/appearance") && r.request().method() === "PUT");
+		await page.keyboard.press(key);
+		assert.ok((await saved).ok());
+		await visit(route, column);
+	};
+	await choose("ArrowRight");
+	assert.equal(await width(), initial + 32);
+	await choose("End");
+	assert.equal(await page.$eval(column, el => getComputedStyle(el).maxWidth), "none");
+	assert.ok(await width() > initial + 32);
+	await choose("Home");
+	assert.equal(await width(), initial);
+});
+
 // ---- API sweep (after the browser tests: it mutates the throwaway data dir) ----
 const fill = (pattern) => pattern.replace(/\[\.\.\.[^\]]+\]/g, "e2e/x").replace(/\[[^\]]+\]/g, "e2e-missing");
 const routes = apiRoutes();

@@ -434,10 +434,10 @@ export interface AppearanceSettings {
 	/** Single-line monospace rows in the session sidebar. Default false. */
 	compactSessionList?: boolean;
 	/** Session transcript maximum width in rem (TRANSCRIPT_WIDTH_MIN_REM–
-	 *  TRANSCRIPT_WIDTH_MAX_REM, even steps). Absent = Full (no cap). Caps
+	 *  TRANSCRIPT_WIDTH_MAX_REM, even steps). Omit for composer width, use null for Full. Caps
 	 *  everything in the transcript, centered; narrow windows keep the
 	 *  column's own margins. It is also the adapted question card's limit. */
-	transcriptMaxWidth?: number;
+	transcriptMaxWidth?: number | null;
 	/** Native questions adapt the bottom region's width/layout while
 	 *  expanded (wide content; question/answers side by side). Default true. */
 	adaptiveQuestions?: boolean;
@@ -453,8 +453,9 @@ export const TRANSCRIPT_WIDTH_MIN_REM = 46;
 export const TRANSCRIPT_WIDTH_MAX_REM = 120;
 export const TRANSCRIPT_WIDTH_STEP_REM = 2;
 
-/** A valid stored transcript width: an even integer rem inside the bounds. */
-export function isTranscriptMaxWidth(value: unknown): value is number {
+/** Full (null) or an even number of rem within the slider bounds. */
+export function isTranscriptMaxWidth(value: unknown): value is number | null {
+	if (value === null) return true;
 	return (
 		typeof value === "number" &&
 		Number.isInteger(value) &&
@@ -596,7 +597,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		codeLigatures: false,
 		sessionNameSerif: true,
 		compactSessionList: false,
-		transcriptMaxWidth: null, // Full
+		transcriptMaxWidth: TRANSCRIPT_WIDTH_MIN_REM,
 		adaptiveQuestions: true,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 		expandByDefault: Object.fromEntries(
