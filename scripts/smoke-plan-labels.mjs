@@ -460,7 +460,8 @@ async function main() {
 
 		// 2. Popup (the live plan) on the hard titles, default + mono + big.
 		await openChat(page, origin, HARD_CHAT);
-		await page.click("[data-testid=plan-chip]");
+		await page.focus("[data-testid=plan-block-full]");
+		await page.keyboard.press("Enter");
 		await page.waitForSelector("[data-testid=plan-popup] svg[aria-label='Plan diagram']");
 		for (const [name, stack, size] of [["default", null, null], ["JetBrains Mono", FONTS[1][1], null], ["JetBrains Mono", FONTS[1][1], "24px"]]) {
 			await setFont(page, stack, size);

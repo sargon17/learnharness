@@ -490,15 +490,19 @@ for (const change of ["question key", "reveal"] as const) test(`host-thinking ca
 	assert.deepEqual(f.state.fallback, []); assert.equal(f.state.sent.length, 0);
 });
 
-test("unrevealed check finishes reading speech before reveal, then shows disabled mic without opt-in", async () => {
+test("unrevealed check finishes reading speech before reveal, then hides the idle mic without opt-in", async () => {
 	const f = await fixture({ check: true }); assert.equal(f.state.mic, true); assert.equal(f.state.mounts, 0, "no plugin slot runs before check reveal");
-	await act(async () => { f.dictation.toggle(); }); await act(async () => { f.socket.open(); f.socket.final("reading"); });
+	assert.equal(document.querySelector('[data-testid="dictation-toggle"]'), null);
+	await act(async () => { window.dispatchEvent(new window.Event("lh:kbd-toggle-dictation")); });
+	await act(async () => { f.socket.open(); f.socket.final("reading"); });
+	assert.ok(document.querySelector('[aria-label="Stop dictation"]'));
+	assert.ok(document.querySelector('[data-testid="dictation-meter"]'));
 	await act(async () => { (document.querySelector('[data-testid="teach-check-reveal"]') as HTMLElement).click(); });
 	assert.equal(f.state.reveal, true); assert.equal(f.dictation.phase, "stopping");
 	await act(async () => { f.socket.final("tail"); f.socket.end(); });
 	assert.equal(f.draft.readingThinking, "reading tail"); assert.equal(f.state.reveal, false);
 	await f.render(); assert.equal(f.state.mic, false); assert.ok(document.querySelector('[data-testid="reading-thinking-field"]'));
-	const mic = Array.from(document.querySelectorAll("button")).find(button => button.textContent?.includes("Dictate")); assert.ok(mic); assert.equal(mic.hasAttribute("disabled"), true);
+	assert.equal(document.querySelector('[data-testid="dictation-toggle"]'), null);
 	await f.commandSubmit(); const input = f.state.sent[0]!; if (input.type === "plugin-question-answer") { assert.equal(input.readingThinking, "reading tail"); assert.equal("thinking" in input, false); }
 	assert.deepEqual(f.state.fallback, []);
 });
@@ -509,12 +513,13 @@ for (const check of [false, true]) test(`healthy ${check ? "teach" : "probe"} th
 	if (check) { f.state.reveal = false; f.state.expanded = true; await f.render(); }
 	const frame = document.querySelector<HTMLElement>('[data-testid="thinking-field"]')!;
 	assert.ok(frame);
-	for (const token of ["rounded-[10px]", "border", "border-border/70", "bg-background/60", "focus-within:border-primary/50"]) assert.ok(frame.classList.contains(token), token);
+	for (const token of ["rounded-[4px]", "border", "border-border/70", "bg-background/60", "focus-within:border-primary/50"]) assert.ok(frame.classList.contains(token), token);
 	assert.equal(frame.parentElement?.tagName, "FORM");
 	for (const token of ["border-t", "border-border/60", "p-1.5"]) assert.ok(frame.parentElement?.classList.contains(token), token);
 	const label = frame.firstElementChild!;
-	assert.equal(label.textContent?.toLowerCase(), "your thinking");
-	for (const token of ["px-2.5", "pt-2", "text-xs", "font-medium", "uppercase"]) assert.ok(label.classList.contains(token), token);
+	assert.equal(label.textContent, "Your thinking");
+	assert.equal(label.classList.contains("uppercase"), false);
+	for (const token of ["px-2.5", "pt-2", "text-xs", "font-medium"]) assert.ok(label.classList.contains(token), token);
 	const input = frame.querySelector<HTMLElement>("[data-file-path-input]")!;
 	assert.ok(input);
 	assert.equal(input.getAttribute("data-placeholder"), "Your thinking");

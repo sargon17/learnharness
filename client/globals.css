@@ -174,7 +174,7 @@
 }
 
 .lh-layout-divider {
-	border-color: color-mix(in srgb, var(--border) 50%, transparent);
+	border-color: color-mix(in srgb, var(--border) 25%, transparent);
 }
 
 body {

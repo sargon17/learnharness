@@ -10,7 +10,6 @@ import { ChevronRightIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, Pan
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
-import { BrailleSpinner } from "@/components/braille-spinner";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { Hint } from "@/components/ui/hint";
@@ -19,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
-import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
+import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
 import { useAppearance } from "@/components/settings/appearance";
 import { SourceDragRow } from "@/components/source-folder-tree";
 import { OverlayScrollArea } from "@/components/overlay-scroll";
@@ -248,22 +247,6 @@ export function SidebarToggle() {
 	);
 }
 
-/**
- * The row's status indicator (owner, minimal-color round): the braille
- * spinner, ONLY while a teach turn is in flight — monochrome motion, the
- * terminal's own glyph, existing exactly as long as the work does and
- * vanishing the moment it ends. Every other state renders NOTHING:
- * phases only advance (all sessions end in Teaching — phase-as-signal was
- * decoration, now retired app-wide), and question-pending is the dominant
- * RESTING state of real sessions — a resting state has no scan value, so
- * the meta line's "Waiting for input" text carries it. Idle is the
- * absence of a signal, by design.
- */
-function SessionStatus({ busy }: { busy: boolean }) {
-	if (!busy) return null;
-	return <BrailleSpinner />;
-}
-
 /** Compact "how long ago": "just now", "5m ago", "3h ago", "2d ago",
  *  then a plain date. How long a session has been WAITING matters more
  *  than an absolute timestamp. Beyond a week the date renders ISO
@@ -286,26 +269,15 @@ export function timeAgo(iso: string, now = new Date()): string {
 	return `${date.getFullYear()}-${mm}-${dd}`;
 }
 
-/** The row's second line: the state when a state exists (waiting/working),
- *  otherwise just how long ago. The message count is DROPPED (owner,
- *  typography round 5): it informed no decision — clutter. messageCount
- *  still rides the API payload, so this is a one-line flip back if it's
- *  ever wanted. */
-function sessionMeta(chat: ChatListItem): string {
-	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
-	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
-	if ((chat.kind ?? "teach") === "practice" && chat.pendingProblem) {
-		return `Problem waiting · ${timeAgo(chat.updatedAt)}`;
-	}
-	if (chat.busy) return "Working…";
-	return timeAgo(chat.updatedAt);
+/** One status drives the dot and the spoken description, including during transitions. */
+function sessionStatus(chat: ChatListItem) {
+	if (chat.compacting) return { label: "Compacting context", color: "bg-blue-500" };
+	if (chat.busy) return { label: "Working", color: "bg-blue-500" };
+	if (chat.pendingQuestion) return { label: "Waiting for input", color: "bg-warning" };
+	if (chat.kind === "practice" && chat.pendingProblem) return { label: "Problem waiting", color: "bg-warning" };
+	return { label: "Idle", color: null };
 }
 
-/**
- * One session row: the status spinner (only while working), then title +
- * state-aware meta. Exported for render tests — pure function of the
- * list item.
- */
 export function SessionRow({
 	chat,
 	active,
@@ -327,32 +299,31 @@ export function SessionRow({
 	/** Right-click opens the context menu (wave 6: Rename / Delete). */
 	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
+	const status = sessionStatus(chat);
+	const description = `${chat.title} · ${status.label} · ${timeAgo(chat.updatedAt)}`;
 	return (
 		<button
 			type="button"
+			title={description}
+			aria-label={description}
+			aria-current={active ? "page" : undefined}
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
 			className={cn(
-				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
+				"relative flex w-full items-center gap-2 pr-3 text-left",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
-				active && "bg-accent",
-				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
+				active ? "bg-accent/60" : "hover:bg-accent/35",
+				kbdSelected && !active && "bg-accent/45 ring-1 ring-inset ring-border",
 			)}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
 		>
-			<SessionStatus busy={chat.busy || chat.compacting} />
-			<span className="min-w-0 flex-1">
-				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
-				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
-			</span>
-			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
-			    was left of the name; right-aligned keeps the titles flush with
-			    the teaching rows and reads cleaner. */}
-			{(chat.kind ?? "teach") === "practice" && (
+			<span className="min-w-0 flex-1 truncate font-ui text-base">{chat.title}</span>
+			{chat.kind === "practice" && (
 				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
 			)}
+			{status.color && <span aria-hidden="true" data-testid="session-dot" className={cn("size-1.5 shrink-0 rounded-full", status.color)} />}
 		</button>
 	);
 }
@@ -375,38 +346,28 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 	return (
 		<div
 			data-testid="session-rename-row"
-			className={cn("relative flex w-full items-center bg-accent pr-3", compact ? SIDEBAR_COMPACT_ROW : "py-2")}
+			className={cn("relative flex w-full items-center bg-accent/60 pr-3", compact ? SIDEBAR_COMPACT_ROW : "py-2")}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
 		>
-			{/* NOTHING MOVES (owner, polish round): an idle row renders no
-			    status spacer (SessionStatus is null when not busy), so the
-			    title starts at the row's own px-3 — 12px in. The old rename
-			    row always carried a 14px spacer + gap + the input's border
-			    and padding, landing the text ~41px in (and the meta with
-			    it). The input here is borderless and padding-free at the
-			    exact title x; the underline is the only editing cue. */}
-			<span className="flex min-w-0 w-full flex-col">
-				<input
-					ref={inputRef}
-					value={draft}
-					spellCheck={false}
-					onChange={(e) => setDraft(e.target.value)}
-					onBlur={() => onCommit(draft)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") e.currentTarget.blur();
-						if (e.key === "Escape") {
-							if (interactions && !interactions.isElementEligible(e.currentTarget)) return;
-							interactions?.claimEscape(e);
-							e.stopPropagation(); // discard, not also the sidebar/chat chains
-							onCancel();
-						}
-					}}
-					aria-label="Rename session"
-					data-testid="session-rename-input"
-					className={cn("w-full min-w-0 truncate border-0 border-b border-border bg-transparent px-0 text-foreground outline-none", compact ? sidebarNameFont(true) : "lh-input")}
-				/>
-				{!compact && <span className="block truncate text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
-			</span>
+			<input
+				ref={inputRef}
+				value={draft}
+				spellCheck={false}
+				onChange={(e) => setDraft(e.target.value)}
+				onBlur={() => onCommit(draft)}
+				onKeyDown={(e) => {
+					if (e.key === "Enter") e.currentTarget.blur();
+					if (e.key === "Escape") {
+						if (interactions && !interactions.isElementEligible(e.currentTarget)) return;
+						interactions?.claimEscape(e);
+						e.stopPropagation(); // discard, not also the sidebar/chat chains
+						onCancel();
+					}
+				}}
+				aria-label="Rename session"
+				data-testid="session-rename-input"
+				className="w-full min-w-0 truncate border-0 border-b border-border bg-transparent px-0 font-ui text-base text-foreground outline-none"
+			/>
 		</div>
 	);
 }
@@ -965,14 +926,14 @@ function SessionsSidebar() {
 						const expanded = sectionOpen(kind);
 						return (
 							<section key={kind} aria-label={label} className="mb-2">
-								<div className="mx-2 flex items-center gap-1">
+								<div className="mr-2 flex items-center gap-1">
 									<button type="button" aria-expanded={expanded} aria-controls={`threads-${kind}`}
 										onClick={() => {
 											setKbdIndex(null);
 											if (searching) toggleFolder(`section:${kind}`);
 											else toggleSection(kind);
 										}}
-										className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
+										className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-accent/35 hover:text-foreground">
 										<ChevronRightIcon aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />
 										{label}
 									</button>
@@ -985,7 +946,7 @@ function SessionsSidebar() {
 									</Hint>
 								</div>
 								<div id={`threads-${kind}`} hidden={!expanded}>
-									{expanded && tree && renderTree(kind, tree, 1)}
+									{expanded && tree && renderTree(kind, tree, 0)}
 								</div>
 							</section>
 						);

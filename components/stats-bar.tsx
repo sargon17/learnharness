@@ -94,7 +94,9 @@ export function StatsBar({
 	const pricedCount = turns.length - unpriced - subscription;
 	const providers = pricing?.subscriptionProviders ?? subscriptionLabels(turns.map((turn) => turn.model));
 	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`));
-	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers);
+	const dollars = pricedCount > 0 ? cost : null;
+	const summaryCost = cliBilled && dollars === null && providers.length === 0 ? null : planCostLabel(dollars, providers);
+	const costLabel = planCostLabel(dollars, cliBilled ? [...providers, "CLI"] : providers);
 
 	return (
 		<div
@@ -130,8 +132,10 @@ export function StatsBar({
 				<span data-testid="stats-context">
 					{contextLabel}
 				</span>
-				<span aria-hidden>·</span>
-				<span data-testid="stats-cost">{costLabel}</span>
+				{summaryCost && <>
+					<span aria-hidden>·</span>
+					<span data-testid="stats-cost">{summaryCost}</span>
+				</>}
 			</button>
 				{open && (
 					<div
@@ -198,9 +202,7 @@ export function StatsBar({
 				)}
 			</div>
 			)}
-			{/* The middle slot: dictation (owner, 2026-09-17). flex-1 lets the
-			    meter expand into the row's free width; justify-center keeps the
-			    lone idle mic button visually centered. */}
+			{/* Keep the model controls right-aligned even when the meter is idle. */}
 			{dictationSlot && (
 				<div className="flex min-w-0 flex-1 items-center justify-center">{dictationSlot}</div>
 			)}

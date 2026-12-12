@@ -142,6 +142,24 @@ test("browser: pages render without errors", async (t) => {
 	});
 });
 
+test("browser: unfiled threads have a single inset and the session header stays compact", async () => {
+	const row = `[data-session-id="${CHATS.teach}"]`;
+	await visit(`/chat/${CHATS.teach}`, '[data-testid="user-message"]');
+	await page.waitForSelector(row);
+	assert.deepEqual(await page.$eval(row, el => {
+		const title = el.querySelector("span");
+		return [title.getBoundingClientRect().left - el.closest("section").getBoundingClientRect().left,
+			getComputedStyle(title).fontSize, Boolean(el.title), el.getAttribute("aria-label") === el.title];
+	}), [12, "14px", true, true]);
+	assert.deepEqual(await page.$eval("[data-plugin-chrome-title]", el => {
+		const style = getComputedStyle(el);
+		return [style.fontSize, style.fontWeight];
+	}), ["14px", "600"]);
+	for (const name of ["plan-chip", "coverage-ring", "phase-chip", "dictation-toggle"]) {
+		assert.equal(await page.$(`[data-testid="${name}"]`), null, name);
+	}
+});
+
 test("browser: sidebar groups sessions, remembers folds and searches across modes", async () => {
 	const teach = '[aria-controls="threads-teach"]';
 	const practice = '[aria-controls="threads-practice"]';

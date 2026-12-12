@@ -592,12 +592,14 @@ export async function verifyPluginBrowser(url, options = {}) {
 		await page.waitForSelector(SIDEBAR_LINK);
 		const sidebarLayout = await page.$eval('[data-testid="sidebar-actions"]', node => ({
 			columns: getComputedStyle(node).gridTemplateColumns.split(" ").length,
-			children: node.children.length, scrollable: node.scrollHeight > node.clientHeight,
-			first: node.children[0]?.textContent.trim(), second: node.children[1]?.textContent.trim(),
+			children: node.children.length, overflow: getComputedStyle(node).overflowY,
+			modes: Array.from(document.querySelectorAll("aside section[aria-label] > div > button[aria-controls^=threads-]"), button => button.textContent.trim()),
 		}));
-		assert.equal(sidebarLayout.columns, 2); assert.equal(sidebarLayout.children, 11);
-		assert.equal(sidebarLayout.scrollable, true); assert.match(sidebarLayout.first, /Teaching/); assert.match(sidebarLayout.second, /Practice/);
-		evidence.assertions.push("Sidebar uses row-major Teaching/Practice first row and capped two-column overflow above ten total buttons");
+		assert.equal(sidebarLayout.columns, 2);
+		assert.equal(sidebarLayout.children, 9);
+		assert.equal(sidebarLayout.overflow, "auto");
+		assert.deepEqual(sidebarLayout.modes, ["Teaching", "Practice"]);
+		evidence.assertions.push("Nine plugin actions occupy a two-column grid above the separate Teaching and Practice sections");
 		await closeSettings();
 		await openProof();
 		for (const asset of ["/plugin-loader.js", `${PLUGIN}/assets/main.js`, `${PLUGIN}/assets/assets/helper.js`, `${PLUGIN}/assets/assets/markdown-proof.js`, `${PLUGIN}/assets/assets/question-proof.js`, `${PLUGIN}/assets/assets/session-proof.js`]) {
@@ -1002,8 +1004,9 @@ export async function verifyPluginBrowser(url, options = {}) {
 			const style = getComputedStyle(node);
 			return { fontFamily: style.fontFamily, fontSize: style.fontSize, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing };
 		});
-		assert.deepEqual(sessionTitleStyle, evidence.pluginTitleStyle, "Plugin view titles match session-title typography exactly");
-		evidence.assertions.push("Session top-bar actions use keyboard-accessible three-dot overflow; plugin titles match session typography exactly");
+		assert.equal(sessionTitleStyle.fontFamily, evidence.pluginTitleStyle.fontFamily);
+		assert.equal(sessionTitleStyle.fontSize, "14px");
+		evidence.assertions.push("Session top-bar actions use keyboard-accessible three-dot overflow; the smaller session title retains the plugin title typeface");
 		for (const selector of ["[data-smoke-fence]", "[data-smoke-tool]", "[data-smoke-background]"]) {
 			await page.waitForSelector(selector, { visible: true });
 			assert.equal(await page.$$eval(selector, nodes => nodes.length), 1, `Expected one native renderer mount: ${selector}`);
@@ -1353,7 +1356,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 		const toolbar = await page.$('[data-testid="stats-bar"]');
 		assert.ok(await page.$('[data-testid="stats-model"]'), "Host model control remains present");
 		assert.ok(await page.$('[data-testid="stats-thinking"]'), "Host model-thinking control remains present");
-		assert.ok(await page.$('[data-testid="dictation-toggle"]'), "Host microphone remains present");
+		assert.equal(await page.$('[data-testid="stats-bar"] [data-testid="dictation-toggle"]'), null, "The idle host microphone stays hidden");
 		const draftText = "  exact offline answer\n\tsecond line  \n";
 		await page.locator(questionEditor).fill(draftText);
 		await page.$eval(questionEditor, node => node.setSelectionRange(3, 8));
@@ -1467,8 +1470,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 		await page.locator('[data-testid="reading-thinking-field"] [contenteditable="true"]').fill(readingText);
 		await page.locator('[data-testid="teach-check-reveal"]').click();
 		await page.waitForSelector(`${questionEditor}:not(:disabled)`, { visible: true });
-		await page.waitForFunction(() => document.querySelector('[data-testid="dictation-toggle"]')?.disabled === true);
-		assert.equal(await page.$eval('[data-testid="dictation-toggle"]', node => node.getClientRects().length > 0), true, "Thinking-off editor without explicit appendTranscript keeps the host microphone visible but disabled");
+		assert.equal(await page.$('[data-testid="stats-bar"] [data-testid="dictation-toggle"]'), null, "The host microphone stays hidden without a transcript destination");
 		assert.equal(await page.$$eval(`${questionDock} [aria-label="Your thinking"]`, nodes => nodes.length), 0, "showThinking:false never invents a host thinking field");
 		assert.equal(await page.$eval('[data-testid="reading-thinking-field"] [contenteditable="true"]', node => node.textContent), readingText, "Reveal retains the distinct host reading channel");
 		await page.locator(questionEditor).fill("unsubmitted check draft");
@@ -1501,7 +1503,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 		const afterQuestionAdmission = await admissionCall("admission-status");
 		assert.deepEqual(afterQuestionAdmission.counts, terminal.counts, "Question-model requests must not alter held-worker admission/completion counters");
 		evidence.questions.push({ label: "check reading/reveal, no implicit answer speech, pending until explicit dismissal", snapshot: check, provider: beforeDisableQuestion, wireEvents: wireEvents.length });
-		evidence.assertions.push("External teach-only plugin question types execute through native validated calls against a live plan: mixed failed/valid predict stops with no temporary ACK on wire/history; canonical reconciliation gates public rich/editor slots; real fold preserves selection/draft/mount; editor Tab edits once and Mod+Enter submits verbatim whitespace with separate host thinking; genuine native teacher continuation reviews without grading; check retains reading/reveal and visible disabled microphone without answer speech opt-in");
+		evidence.assertions.push("External teach-only plugin question types execute through native validated calls against a live plan: mixed failed/valid predict stops with no temporary ACK on wire/history; canonical reconciliation gates public rich/editor slots; real fold preserves selection/draft/mount; editor Tab edits once and Mod+Enter submits verbatim whitespace with separate host thinking; genuine native teacher continuation reviews without grading; check retains reading/reveal and keeps the idle microphone hidden without answer speech opt-in");
 		await page.evaluate(() => window.__questionTraceProof.observer.disconnect());
 		await openProof();
 		assert.equal(await disabledQuestionEditor.evaluate(node => !node.isConnected && node.dataset.aborted === "true"), true, "Leaving the chat releases its editor while canonical pending authority survives");
