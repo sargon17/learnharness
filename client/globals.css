@@ -199,16 +199,44 @@ body {
 	--lh-prose-leading: calc(27 / 16);
 }
 
-.lh-transcript-prose > p:not(:last-child) {
-	margin-block-end: 1.25rem;
+[data-session-messages] {
+	--lh-section-gap: 4rem;
 }
 
-.lh-transcript-prose > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
-	margin-block-start: 2rem;
+.lh-transcript-prose > p:not(:last-child) {
+	margin-block-end: 1.5rem;
+}
+
+/* Markdown rules and headings can coincide. Give the next block a
+   single section gap and keep the first and last edges flush. */
+.lh-transcript-prose > hr {
+	display: none;
+}
+
+.lh-transcript-prose > :not(hr) ~ hr + *,
+.lh-transcript-prose > :not(hr) ~ :is(h1, h2, h3, h4, h5, h6) {
+	margin-block-start: var(--lh-section-gap);
 }
 
 .lh-transcript-prose > :is(h1, h2, h3, h4, h5, h6):not(:last-child) {
-	margin-block-end: 0.75rem;
+	margin-block-end: 1rem;
+}
+
+.lh-transcript-prose > :has(+ hr:last-child) {
+	margin-block-end: 0;
+}
+
+/* The flex gap already contributes 8px. Replace the neighboring blocks'
+   own margins so cards and prose get the same section spacing. */
+.lh-transcript-parts > .lh-phase-label,
+.lh-transcript-parts > :has(+ :is(.lh-transcript-step, .lh-phase-label)) {
+	margin-block-end: 0;
+}
+
+.lh-transcript-parts > .lh-phase-label,
+.lh-transcript-parts > .lh-phase-label + *,
+.lh-transcript-parts > :not(.lh-transcript-step) ~ .lh-transcript-step + :not(.lh-transcript-step) {
+	margin-block-start: calc(var(--lh-section-gap) - 0.5rem);
 }
 
 /* The off-screen layout probe must wrap at the same size as both cards. */

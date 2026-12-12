@@ -372,24 +372,28 @@ test("browser: question text follows reading size, options have no dividers and 
 	assert.deepEqual(problems, []);
 });
 
-test("browser: chat uses roomier lines and separates paragraphs, headings and messages", async () => {
+test("browser: chat separates sections with whitespace and keeps paragraph and message gaps distinct", async () => {
 	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
 	chat.id = "chat_spacing_01234567";
 	chat.messages = [chat.messages[0], chat.messages.at(-1)];
-	chat.messages[1].content = [{ type: "text", text: "First paragraph.\n\nSecond paragraph.\n\n## Next section\n\nLast paragraph." }];
+	chat.messages[1].content = [{ type: "text", text: "First paragraph.\n\nSecond paragraph.\n\n## Next section\n\nBody.\n\n---\n\n## Another section\n\nMore text.\n\n---\n\nLast paragraph." }];
+	chat.messages.push({ ...chat.messages[1], id: "next-step", content: [{ type: "text", text: "Next step." }] });
 	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
 	await visit("/chat/" + chat.id, ".lh-source-passage h2 + p");
 	const metrics = await page.evaluate(() => {
 		const user = document.querySelector('[data-testid="user-message"]');
-		const prose = document.querySelector(".lh-source-passage .lh-prose");
-		const [first, second, heading, last] = prose.children;
+		const [prose, nextStep] = document.querySelectorAll(".lh-source-passage .lh-prose");
+		const [first, second, heading, body, rule, next, more, anotherRule, last] = prose.children;
 		const gap = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
 		const lines = [user.querySelector(".lh-prose"), first].map(el => getComputedStyle(el).lineHeight);
-		const gaps = [gap(first, second), gap(second, heading), gap(heading, last), gap(user, user.nextElementSibling)];
+		const gaps = [gap(first, second), gap(second, heading), gap(heading, body), gap(user, user.nextElementSibling),
+			gap(body, next), gap(more, last), gap(last, nextStep)];
+		const rules = [rule, anotherRule].map(el => getComputedStyle(el).display);
+		const separators = document.querySelectorAll("[data-session-messages] [data-slot=separator]").length;
 		document.documentElement.style.setProperty("--lh-prose-size", "20px");
-		return { lines, gaps, enlarged: getComputedStyle(first).lineHeight };
+		return { lines, gaps, rules, separators, enlarged: getComputedStyle(first).lineHeight };
 	});
-	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [20, 32, 12, 24], enlarged: "33.75px" });
+	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [24, 64, 16, 48, 64, 64, 64], rules: ["none", "none"], separators: 0, enlarged: "33.75px" });
 });
 
 test("browser: lesson text aligns with the composer by default and wider choices survive reload", async () => {
