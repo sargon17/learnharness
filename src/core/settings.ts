@@ -421,15 +421,15 @@ export interface AppearanceSettings {
 	/** Per-color overrides on top of the theme (null/absent = the theme's).
 	 *  Preserved across theme switches. Bold/italic live in mdRendering. */
 	colors?: AppearanceColorOverrides;
-	/** The main reading font (everything that is Source Sans 3 today), by
-	 *  name — user-chosen from installed fonts. null = Source Sans 3. */
+	/** The main reading font (everything that is Geist Sans today), by
+	 *  name — user-chosen from installed fonts. null = Geist Sans. */
 	fontFamily?: string | null;
 	/** Reading font size in px (12–24, default 16). Headings render as
 	 *  multiples of this, so one knob scales the document coherently. */
 	proseFontSize?: number;
 	/** Permit normal font ligatures in code (including inline code and code editors). Default false; prose is unaffected. */
 	codeLigatures?: boolean;
-	/** Session names in CMU Serif (default true — today's look). */
+	/** Legacy preference retained for older clients. Titles now use the UI font. */
 	sessionNameSerif?: boolean;
 	/** Single-line monospace rows in the session sidebar. Default false. */
 	compactSessionList?: boolean;
@@ -591,7 +591,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		theme: "default",
 		background: null, // null = the active theme's background
 		colors: {}, // no overrides: every color is the theme's
-		fontFamily: null, // Source Sans 3
+		fontFamily: null, // Geist Sans
 		proseFontSize: 16,
 		codeLigatures: false,
 		sessionNameSerif: true,

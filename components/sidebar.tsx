@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "@/components/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { ChevronRightIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -411,11 +411,30 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 	);
 }
 
-/** The three-way kind filter (practice sessions, owner 2026-10-04):
- *  Teaching / All / Practice — a client-side filter over the same
- *  snapshot, persisted in localStorage, defaulting to All. */
-export type SessionKindFilter = "teach" | "all" | "practice";
-const KIND_FILTER_KEY = "lh:session-kind-filter";
+const COLLAPSED_SECTIONS_KEY = "lh:collapsed-session-sections";
+const SESSION_SECTIONS = [
+	{ kind: "teach", label: "Teaching", draft: "/chat/new" },
+	{ kind: "practice", label: "Practice", draft: "/chat/new?mode=practice" },
+] as const;
+type SessionMode = typeof SESSION_SECTIONS[number]["kind"];
+
+function useCollapsedSections() {
+	const [collapsed, setCollapsed] = useState<Set<SessionMode>>(() => {
+		try {
+			const stored: unknown = JSON.parse(localStorage.getItem(COLLAPSED_SECTIONS_KEY) ?? "[]");
+			return new Set(SESSION_SECTIONS.map(s => s.kind).filter(kind => Array.isArray(stored) && stored.includes(kind)));
+		} catch { return new Set(); }
+	});
+	const toggleSection = (kind: SessionMode) => {
+		const next = new Set(collapsed);
+		if (next.has(kind)) next.delete(kind);
+		else next.add(kind);
+		setCollapsed(next);
+		try { localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify([...next])); }
+		catch { /* Storage is optional. */ }
+	};
+	return { collapsed, toggleSection };
+}
 
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
@@ -423,34 +442,13 @@ function SessionsSidebar() {
 	const { open, toggle } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
-	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
-	useEffect(() => {
-		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
-	}, []);
-	const setFilter = useCallback((f: SessionKindFilter) => {
-		setKindFilter(f);
-		window.localStorage.setItem(KIND_FILTER_KEY, f);
-	}, []);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const { collapsed, toggleSection } = useCollapsedSections();
 	const pathname = usePathname();
 	const router = useRouter();
 	const { open: openSettings } = useSettingsDialog();
 
-	/* New session (owner, 2026-09-13): NO POST — the button opens the
-	   sessionless draft view; the session is created only when the first
-	   message is sent (and that message becomes its title). Search: a
-	   client-side filter over the poll snapshot — no server round trip. */
-	const newSession = useCallback(() => {
-		router.push("/chat/new");
-	}, [router]);
-
-	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
-	 * fuzzyScore — prefix beats word-boundary beats scattered. FOLDERS
-	 * (approved plan): the list is the shared source organization's tree;
-	 * the type filter still narrows sessions first, search keeps matching
-	 * titles only, and each tree level ranks by match while searching.
-	 * Outside search every level orders by recent activity. Any active
-	 * filter or search hides folders without matches. */
+	// Both modes share the source directory. Filtering changes the view only.
 	const { directory, failure: folderFailure, clearFailure: clearFolderFailure, reportFailure: reportFolderFailure, change: changeFolders } = useSourceDirectory(open);
 	const organization = directory?.organization;
 	const { openFolders, setOpen: setFolderOpen } = useOpenFolders();
@@ -471,14 +469,19 @@ function SessionsSidebar() {
 		}
 		setFolderOpen(id, !openFolders.has(id));
 	}, [searching, query, openFolders, setFolderOpen]);
-	const tree = useMemo(() => {
-		if (!chats) return null;
-		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind ?? "teach") === kindFilter;
-		return buildSessionTree(chats, organization, { query, include });
-	}, [chats, kindFilter, organization, query]);
-	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
-	// The keyboard walk follows the visible session rows in tree order.
-	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
+	const sections = useMemo(() => SESSION_SECTIONS.map(section => ({
+		...section,
+		tree: chats && buildSessionTree(chats, organization, {
+			query,
+			include: chat => (chat.kind ?? "teach") === section.kind,
+		}),
+	})), [chats, organization, query]);
+
+	// Reveal matches even under a collapsed section, without changing its saved state.
+	const sectionOpen = useCallback((kind: SessionMode) => searching ? !searchFolded(`section:${kind}`) : !collapsed.has(kind), [searching, searchFolded, collapsed]);
+	const shown = useMemo(() => sections.flatMap(({ kind, tree }) => tree && sectionOpen(kind)
+		? flattenSessionTree(tree, isFolderOpen).flatMap(row => row.type === "session" ? [row.session] : [])
+		: []), [sections, sectionOpen, isFolderOpen]);
 
 	const refreshInFlightRef = useRef(false);
 	const refresh = useCallback(async () => {
@@ -584,6 +587,14 @@ function SessionsSidebar() {
 	   selection. */
 	const [kbdIndex, setKbdIndex] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
+	const searchButton = useRef<HTMLButtonElement>(null);
+	const closeSearch = () => {
+		setQuery("");
+		setKbdIndex(null);
+		setSearchOpen(false);
+		setSearchFolds({ query: "", ids: new Set() });
+		searchButton.current?.focus();
+	};
 	const listRef = useRef<HTMLDivElement>(null);
 
 	/* ── Wave 6 chunk A: context menu + inline rename + deletion ──
@@ -660,20 +671,25 @@ function SessionsSidebar() {
 		[pathname, router],
 	);
 
-	useEffect(() => {
-		const onFocusSearch = () => {
-			if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
-			if (!open) toggle();
-			// A clipped (overflow-hidden) input still focuses — the sidebar's
-			// slide-in doesn't gate the keystroke.
-			requestAnimationFrame(() => { if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus(); });
-		};
-		window.addEventListener("lh:kbd-sessions-search", onFocusSearch);
-		return () => window.removeEventListener("lh:kbd-sessions-search", onFocusSearch);
+	const focusSearch = useCallback(() => {
+		if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
+		if (!open) toggle();
+		setSearchOpen(true);
+		if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus();
 	}, [open, toggle, interactions]);
 
+	// The keyboard event can run before React mounts the new input.
+	useEffect(() => {
+		if (open && searchOpen && isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus();
+	}, [open, searchOpen, interactions]);
+
+	useEffect(() => {
+		window.addEventListener(kbdEventForAction("sessions-search"), focusSearch);
+		return () => window.removeEventListener(kbdEventForAction("sessions-search"), focusSearch);
+	}, [focusSearch]);
+
 	// Keep the kbd-selected row in view.
-	const kbdId = kbdIndex === null ? null : shown?.[kbdIndex]?.id ?? null;
+	const kbdId = kbdIndex === null ? null : shown[kbdIndex]?.id ?? null;
 	useEffect(() => {
 		if (kbdId === null) return;
 		listRef.current?.querySelector(`[data-session-id="${CSS.escape(kbdId)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -691,6 +707,8 @@ function SessionsSidebar() {
 	const folderDrop = useSidebarDrop(organization, changeFolders);
 	const [creatingFolder, setCreatingFolder] = useState<{ parentId: string | null } | null>(null);
 	const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+	// A shared folder can appear twice. Only mount an editor at the clicked row.
+	const [folderMode, setFolderMode] = useState<SessionMode | null>(null);
 	const [ctxFolderId, setCtxFolderId] = useState<string | null>(null);
 	const [deletingFolder, setDeletingFolder] = useState<{ id: string; name: string; copy: DeleteDialogCopy; scope: FolderDeletionScope } | null>(null);
 	const folderAnchorRef = useRef<HTMLElement | null>(null);
@@ -753,7 +771,7 @@ function SessionsSidebar() {
 		setDeletingFolder({ id, name: folder.name, copy, scope });
 	};
 
-	const renderTree = (nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
+	const renderTree = (kind: SessionMode, nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
 		if (node.type === "session") {
 			const c = node.session;
 			const placedIn = organization ? placementOf(organization, c.id)?.folderId ?? null : null;
@@ -787,7 +805,7 @@ function SessionsSidebar() {
 		}
 		const folder = node.folder;
 		const folderOpen = isFolderOpen(folder.id);
-		const creatingHere = creatingFolder?.parentId === folder.id;
+		const creatingHere = folderMode === kind && creatingFolder?.parentId === folder.id;
 		const contentsShown = folderOpen && (node.children.length > 0 || creatingHere);
 		return (
 			<div key={folder.id} data-testid={`sidebar-folder-branch-${folder.id}`} className="relative" {...folderDrop.dropProps(folder.id)}>
@@ -806,9 +824,9 @@ function SessionsSidebar() {
 					compact={compactSessionList}
 					draggable={Boolean(organization)}
 					dropActive={folderDrop.dropTarget === folder.id}
-					renaming={renamingFolderId === folder.id}
+					renaming={folderMode === kind && renamingFolderId === folder.id}
 					onToggle={() => toggleFolder(folder.id)}
-					onContextMenu={(e) => openFolderContext(e, folder.id)}
+					onContextMenu={(e) => { setFolderMode(kind); openFolderContext(e, folder.id); }}
 					onRename={(name) => changeFolders({ action: "rename-folder", id: folder.id, name })}
 					onRenameDone={() => setRenamingFolderId(null)}
 				/>
@@ -816,7 +834,7 @@ function SessionsSidebar() {
 					<NewFolderRow depth={depth + 1} compact={compactSessionList} onDone={() => setCreatingFolder(null)}
 						onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: folder.id })} />
 				)}
-				{folderOpen && renderTree(node.children, depth + 1)}
+				{folderOpen && renderTree(kind, node.children, depth + 1)}
 				<SidebarFolderRule depth={depth} edge="bottom" />
 			</div>
 		);
@@ -827,7 +845,7 @@ function SessionsSidebar() {
 			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
 			aria-hidden={!open}
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
+			<div className="flex h-full w-72 flex-col border-r lh-layout-divider bg-background">
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
@@ -856,49 +874,31 @@ function SessionsSidebar() {
 							<LhMark className="size-6" />
 						</Link>
 					</Hint>
-					<Hint label="Close sidebar" action="toggle-sidebar">
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label="Close sidebar"
-							onClick={toggle}
-							className="lh-no-drag"
-						>
-							<PanelLeftCloseIcon className="size-4" />
-						</Button>
-					</Hint>
+					<div className="lh-no-drag flex items-center">
+						<Hint label="Search sessions" action="sessions-search" side="bottom">
+							<Button ref={searchButton} variant="ghost" size="icon" aria-label="Search sessions"
+								aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : focusSearch}>
+								<SearchIcon className="size-4" />
+							</Button>
+						</Hint>
+						{organization && (
+							<Hint label="Add folder" side="bottom">
+								<Button variant="ghost" size="icon" aria-label="Add folder" data-testid="sidebar-add-folder"
+									onClick={() => setCreatingFolder({ parentId: null })}>
+									<FolderPlusIcon className="size-4" />
+								</Button>
+							</Hint>
+						)}
+						<Hint label="Close sidebar" action="toggle-sidebar">
+							<Button variant="ghost" size="icon" aria-label="Close sidebar" onClick={toggle}>
+								<PanelLeftCloseIcon className="size-4" />
+							</Button>
+						</Hint>
+					</div>
 				</div>
 
-				{/* Core doors always lead explicit plugin sidebar placements. */}
-				<PluginSidebarActions>
-					<button
-						type="button"
-						data-testid="new-session"
-						title="Teaching"
-						onClick={() => void newSession()}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<PlusIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Teaching</span>
-						<span className="sr-only">create a new teaching session</span>
-					</button>
-					<button
-						type="button"
-						data-testid="new-session-practice"
-						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<DumbbellIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Practice</span>
-						<span className="sr-only">create a new practice session</span>
-					</button>
-				</PluginSidebarActions>
-
-				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
-					<Hint label="Search sessions" action="sessions-search" side="bottom">
-					<span className="relative flex-1">
+				{searchOpen && (
+					<div className="mx-3 mb-2">
 						<Input
 							ref={searchRef}
 							data-testid="session-search"
@@ -909,27 +909,17 @@ function SessionsSidebar() {
 								// a stale walk index would point at the wrong row.
 								setKbdIndex(null);
 							}}
-							// THE SEARCH OWNS THE WALK (owner, 2026-10-10 — the
-							// retired Alt+↑/↓/↵ cycle's successor): ↑/↓ cycle the
-							// filtered rows (wrap), Enter opens the walked row —
-							// or the FIRST match when nothing is walked (the
-							// quick-open pattern) — then blurs (focus returns to
-							// the app per the Enter law; the query stays for
-							// re-searching). Esc leaves the search (owner,
-							// keyboard wave): blur back to normal, and claim the
-							// key so the window Esc chain (dictation / abort)
-							// doesn't also fire.
 							onKeyDown={(e) => {
 								if (e.key === "Escape") {
 									if (!interactions.isElementEligible(e.currentTarget)) return;
 									interactions.claimEscape(e);
 									e.stopPropagation();
-									e.currentTarget.blur();
+									closeSearch();
 									return;
 								}
 								// Modified keys belong to the surface (⇧↵ etc.).
 								if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-								const n = shown?.length ?? 0;
+								const n = shown.length;
 								if (n === 0) return;
 								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 									// The rows move, not the caret.
@@ -941,7 +931,7 @@ function SessionsSidebar() {
 									return;
 								}
 								if (e.key === "Enter") {
-									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
+									const target = shown[kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 									if (!target) return;
 									e.preventDefault();
 									router.push(`/chat/${target.id}`);
@@ -951,53 +941,11 @@ function SessionsSidebar() {
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className="h-8 rounded-md border-border/60 bg-background text-sm placeholder:text-muted-foreground/60"
 						/>
-						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
-					</span>
-					</Hint>
-					{organization && (
-						<Hint label="Add folder" side="bottom">
-							<button
-								type="button"
-								aria-label="Add folder"
-								data-testid="sidebar-add-folder"
-								onClick={() => setCreatingFolder({ parentId: null })}
-								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<FolderPlusIcon className="size-3.5" />
-							</button>
-						</Hint>
-					)}
-				</div>
-
-				{/* The three-way filter, HEADING THE LIST (owner round 8b,
-				    2026-10-05 — moved below the search): it scopes what the
-				    list shows, so it sits directly above it as a caption row;
-				    search stays the top muscle-memory target. Order: Teaching /
-				    Practice / All — the real modes first, "All" as the escape
-				    hatch on the right, mirroring the create-buttons above.
-				    Persisted client-side. */}
-				<div data-testid="session-kind-filter-band" className="pb-2">
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
-						<button
-							key={f}
-							type="button"
-							data-testid={`kind-filter-${f}`}
-							onClick={() => setFilter(f)}
-							className={cn(
-								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
-								kindFilter === f
-									? "bg-accent text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
-						</button>
-					))}
-				</div>
-				</div>
+					</div>
+				)}
+				<PluginSidebarActions />
 
 				{folderFailure && (
 					<div role="alert" data-testid="sidebar-folder-error" className="mx-3 mt-2 flex items-start gap-2 text-xs text-error">
@@ -1009,21 +957,42 @@ function SessionsSidebar() {
 				{/* The bar overlays the rows (owner polish round): rules and
 				    highlights run to the edge; it shows while scrolling/hovering. */}
 				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
-					{(creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
-						<div data-testid="session-rows">
-							{creatingFolder?.parentId === null && (
-								<NewFolderRow depth={0} compact={compactSessionList} onDone={() => setCreatingFolder(null)}
-									onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: null })} />
-							)}
-							{renderTree(tree ?? [], 0)}
-						</div>
+					{creatingFolder?.parentId === null && (
+						<NewFolderRow depth={0} compact={compactSessionList} onDone={() => setCreatingFolder(null)}
+							onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: null })} />
 					)}
-					{rows === null ? (
-						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
-					) : rows.length === 0 && (
-						<div className="px-4 py-4 text-xs text-muted-foreground">
-							{query.trim() ? "No sessions match." : "No sessions yet."}
-						</div>
+					{sections.map(({ kind, label, draft, tree }) => {
+						const expanded = sectionOpen(kind);
+						return (
+							<section key={kind} aria-label={label} className="mb-2">
+								<div className="mx-2 flex items-center gap-1">
+									<button type="button" aria-expanded={expanded} aria-controls={`threads-${kind}`}
+										onClick={() => {
+											setKbdIndex(null);
+											if (searching) toggleFolder(`section:${kind}`);
+											else toggleSection(kind);
+										}}
+										className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
+										<ChevronRightIcon aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />
+										{label}
+									</button>
+									<Hint label={`New ${label.toLowerCase()} session`}>
+										<Button variant="ghost" size="icon-sm" className="text-muted-foreground"
+											data-testid={kind === "teach" ? "new-session" : "new-session-practice"}
+											aria-label={`New ${label.toLowerCase()} session`} onClick={() => router.push(draft)}>
+											<PlusIcon className="size-4" />
+										</Button>
+									</Hint>
+								</div>
+								<div id={`threads-${kind}`} hidden={!expanded}>
+									{expanded && tree && renderTree(kind, tree, 1)}
+								</div>
+							</section>
+						);
+					})}
+					{!chats && <div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>}
+					{searching && sections.every(section => section.tree?.length === 0) && (
+						<div className="px-4 py-4 text-xs text-muted-foreground">No sessions match.</div>
 					)}
 					{/* Empty space below the list: drop here to move out of all folders. */}
 					{organization && (
@@ -1033,11 +1002,6 @@ function SessionsSidebar() {
 					)}
 				</OverlayScrollArea>
 
-					{/* Background agents (owner, sidebar round): the section is
-					    ALWAYS here — empty means empty (the header sits alone); it
-					    populates and grows when processes run. The session list is
-					    flex-1, so this pins to the bottom. Sidebar closed = the
-					    learner opted out (no ambient signal, user decision). */}
 					<ActivitySection />
 
 					{/* Settings entry (settings-app wave): same row language as
@@ -1049,7 +1013,7 @@ function SessionsSidebar() {
 								type="button"
 								onClick={() => openSettings()}
 								data-testid="settings-entry"
-								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 							>
 								<SettingsIcon className="size-3" />
 								Settings

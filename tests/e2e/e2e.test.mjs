@@ -142,6 +142,90 @@ test("browser: pages render without errors", async (t) => {
 	});
 });
 
+test("browser: sidebar groups sessions, remembers folds and searches across modes", async () => {
+	const teach = '[aria-controls="threads-teach"]';
+	const practice = '[aria-controls="threads-practice"]';
+	const row = (mode) => `#threads-${mode} [data-session-id="${CHATS[mode]}"]`;
+	const search = '[data-testid="session-search"]';
+	await visit("/", row("teach"));
+	await page.waitForSelector(row("practice"), { visible: true });
+	assert.equal(await page.$(search), null);
+	assert.equal(await page.$('[data-testid="session-kind-filter"]'), null);
+	assert.equal(await page.$(`#threads-teach [data-session-id="${CHATS.practice}"]`), null);
+	await page.click(teach);
+	await page.waitForSelector(row("teach"), { hidden: true });
+	await visit("/", row("practice"));
+	assert.equal(await page.$eval(teach, el => el.getAttribute("aria-expanded")), "false");
+	assert.equal(await page.$eval(practice, el => el.getAttribute("aria-expanded")), "true");
+	await page.click('button[aria-label="Search sessions"]');
+	await page.waitForSelector(search + ":focus");
+	await page.keyboard.type("test session");
+	await page.waitForSelector(row("teach"), { visible: true });
+	await page.waitForSelector(row("practice"), { visible: true });
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await page.waitForSelector('#threads-practice [data-testid="session-row-kbd"]');
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(search, { hidden: true });
+	assert.equal(await page.$eval(teach, el => el.getAttribute("aria-expanded")), "false");
+	await page.click(teach);
+	await page.keyboard.down("Control");
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("f");
+	await page.keyboard.up("Shift");
+	await page.keyboard.up("Control");
+	await page.waitForSelector(search + ":focus");
+	assert.equal(await page.$eval(search, el => el.value), "");
+	await page.keyboard.type("ask a few questions");
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(id => location.pathname === "/chat/" + id, {}, CHATS.practice);
+	await page.click('button[aria-label="Search sessions"]');
+	await page.click('[data-testid="new-session"]');
+	await page.waitForSelector('[data-placeholder="What do you want to learn?"]');
+	await page.click('[data-testid="new-session-practice"]');
+	await page.waitForSelector('[data-placeholder="What do you want to practice?"]');
+	assert.deepEqual(problems, []);
+});
+
+test("browser: a shared folder keeps each mode’s sessions separate on drag and rename", async () => {
+	await visit("/", '[data-testid="sidebar-add-folder"]');
+	await page.click('[data-testid="sidebar-add-folder"]');
+	await page.waitForSelector('[data-testid="sidebar-new-folder-row"] input:focus');
+	await page.keyboard.type("Shared topics");
+	await page.keyboard.press("Enter");
+	const folder = '[aria-label="Expand folder Shared topics"]';
+	await page.waitForSelector("#threads-teach " + folder);
+	await page.waitForSelector("#threads-practice " + folder);
+	const dragToFolder = async (mode) => {
+		const source = await page.waitForSelector(`[data-source-drag-row="${CHATS[mode]}"]`);
+		const target = await page.waitForSelector("#threads-teach " + folder);
+		const start = await source.clickablePoint();
+		const end = await target.clickablePoint();
+		await page.mouse.move(start.x, start.y);
+		await page.mouse.down();
+		await page.mouse.move(end.x, end.y, { steps: 12 });
+		await page.mouse.up();
+		await page.waitForSelector(`[data-session-id="${CHATS[mode]}"]`, { hidden: true });
+	};
+	await dragToFolder("teach");
+	await dragToFolder("practice");
+	await page.click("#threads-practice " + folder);
+	for (const mode of ["teach", "practice"]) {
+		const rows = `#threads-${mode} [data-testid^="sidebar-folder-branch-"] [data-session-id]`;
+		await page.waitForSelector(rows);
+		assert.deepEqual(await page.$$eval(rows, els => els.map(el => el.dataset.sessionId)), [CHATS[mode]]);
+	}
+	await page.click('#threads-practice [aria-label="Collapse folder Shared topics"]', { button: "right" });
+	await page.waitForSelector('[data-testid="folder-ctx-rename"]');
+	await page.click('[data-testid="folder-ctx-rename"]');
+	await page.waitForSelector("#threads-practice input:focus");
+	assert.equal(await page.$("#threads-teach input"), null);
+	await page.keyboard.type("Shared folder");
+	await page.keyboard.press("Enter");
+	for (const mode of ["teach", "practice"]) await page.waitForSelector(`#threads-${mode} [aria-label="Collapse folder Shared folder"]`);
+	assert.deepEqual(problems, []);
+});
+
 test("browser: settings dialog opens with mod+, and every section renders", async () => {
 	await visit("/chat/new", '[data-placeholder="What do you want to learn?"]');
 	problems.length = 0;
