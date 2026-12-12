@@ -200,6 +200,29 @@ test("browser: unfiled threads have a single inset and the session header stays 
 	}
 });
 
+test("browser: sidebar actions keep setup separate from the composer and preserve drafts", async () => {
+	const provider = 'aside [data-testid="setup-cta-keys"]';
+	const field = '[data-slot="input-group-control"]';
+	await visit("/chat/new", provider);
+	assert.equal(await page.$$eval('[data-testid="setup-cta-keys"]', buttons => buttons.length), 1);
+	assert.ok(await page.$eval(provider, el => el.getBoundingClientRect().bottom <= document.querySelector('[data-testid="settings-entry"]').getBoundingClientRect().top));
+	assert.ok(await page.$eval('[aria-label="Search sessions"]', el => el.getBoundingClientRect().top >= document.querySelector('[aria-label="Close sidebar"]').getBoundingClientRect().bottom));
+	for (const section of ["teach", "practice"]) {
+		const selector = '[aria-controls="threads-' + section + '"]';
+		assert.ok(await page.$eval(selector, el => el.firstChild.nodeType === Node.TEXT_NODE && el.lastElementChild.matches("svg")));
+		await page.hover(selector);
+		assert.equal(await page.$eval(selector, el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+	}
+	await page.click(field);
+	await page.keyboard.type("Keep my draft");
+	await page.click(provider);
+	await page.waitForSelector('[data-testid="setup-dialog"]', { visible: true });
+	await page.keyboard.press("Escape");
+	await page.waitForSelector('[data-testid="setup-dialog"]', { hidden: true });
+	assert.equal(await page.$eval(field, el => el.innerText), "Keep my draft");
+	assert.deepEqual(problems, []);
+});
+
 test("browser: sidebar groups sessions, remembers folds and searches across modes", async () => {
 	const teach = '[aria-controls="threads-teach"]';
 	const practice = '[aria-controls="threads-practice"]';
@@ -308,7 +331,7 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 	await page.waitForSelector('[data-testid="settings-dialog"]', { hidden: true });
 });
 
-test("browser: question typography follows reading size and only the option dividers fade", async () => {
+test("browser: question text follows reading size, options have no dividers and answers grow", async () => {
 	// Replay the teaching fixture up to its first multiple-choice prompt.
 	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
 	const end = chat.messages.findIndex(m => m.toolName === "ask_user_question");
@@ -325,12 +348,27 @@ test("browser: question typography follows reading size and only the option divi
 		const defaults = sizes();
 		document.documentElement.style.setProperty("--lh-prose-size", "20px");
 		return { defaults, enlarged: sizes(), weight: getComputedStyle(question).fontWeight,
-			divider: getComputedStyle(option).borderBottomColor, edge: getComputedStyle(option.parentElement).borderTopColor };
+			dividers: [option, option.parentElement, document.querySelector("[data-testid=question-dock] form")].flatMap(el => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).borderBottomWidth]) };
 	});
 	assert.deepEqual(metrics.defaults, ["14px", "14px", "14px"]);
 	assert.deepEqual(metrics.enlarged, ["18px", "18px", "18px"]);
 	assert.equal(metrics.weight, "400");
-	assert.notEqual(metrics.divider, metrics.edge);
+	assert.deepEqual(metrics.dividers, Array(6).fill("0px"));
+	const editor = '[data-testid="thinking-field"] [data-file-path-input]';
+	const height = () => page.$eval(editor, el => el.offsetHeight);
+	await page.click(editor);
+	const single = await height();
+	await page.keyboard.type("First");
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("Enter");
+	await page.keyboard.up("Shift");
+	await page.keyboard.type("Second");
+	assert.ok(await height() > single);
+	await page.keyboard.down("Control");
+	await page.keyboard.press("a");
+	await page.keyboard.up("Control");
+	await page.keyboard.press("Backspace");
+	assert.equal(await height(), single);
 	assert.deepEqual(problems, []);
 });
 

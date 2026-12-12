@@ -42,7 +42,7 @@ describe("SessionRow", () => {
 			const html = renderToStaticMarkup(<SessionRow chat={chat} active={false} compact={compact} onOpen={() => {}} />);
 			assert.match(html, /padding-left:12px/);
 			assert.match(html, /font-ui text-base[^>]*>Test session/);
-			assert.match(html, /hover:bg-accent\/35/);
+			assert.doesNotMatch(html, /hover:bg-/);
 			if (compact) assert.match(html, /\bh-8\b/);
 			for (const attr of ["title", "aria-label"]) {
 				assert.ok(html.includes(`${attr}="Test session · Waiting for input · 2026-01-02"`));

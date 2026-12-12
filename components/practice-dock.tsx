@@ -11,7 +11,7 @@ import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { PathInput } from "@/components/path-input";
 import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
-import { cn } from "@/lib/utils";
+import { QuestionResponse, responseInput } from "./question-response";
 
 /**
  * The practice dock (practice sessions, owner design 2026-10-04): an
@@ -157,13 +157,19 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 
 			{/* The learner's half: Enter SENDS (owner round 2, 2026-10-05);
 			    Shift+Enter makes a newline — less to decide about. */}
-			<div
-				data-testid="practice-thinking-field"
-				className="border-t border-border/60"
+			<QuestionResponse testId="practice-thinking-field" label="Your thinking" compacting={compactionRunning}
+				actions={
+					<Button
+						type="button"
+						data-testid="practice-send"
+						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput)) || compactionRunning || preparing}
+						onClick={() => submit()}
+						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
+					>
+						{customInput ? "Submit" : "Submit thinking"}
+					</Button>
+				}
 			>
-				<div className="px-4 pt-2 text-xs font-medium text-muted-foreground">
-					Your thinking
-				</div>
 				<PathInput
 					value={thinking}
 					onValueChange={(value) => {
@@ -189,29 +195,9 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 						}
 					}}
 					placeholder="Work here, think out loud."
-					className={cn(
-						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pb-2 outline-none placeholder:text-muted-foreground",
-					)}
+					className={responseInput + " max-h-64"}
 				/>
-				{/* The submit row (owner round 4, 2026-10-05): IDENTICAL to the
-				    question dock's — hint left, the SAME Button (h-9, px-3.5),
-				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
-				    field 10 − p-1 (4) = button 6. */}
-				<div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
-					<span aria-hidden className="pl-2 text-xs text-muted-foreground">
-						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
-					</span>
-					<Button
-						type="button"
-						data-testid="practice-send"
-						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput)) || compactionRunning || preparing}
-						onClick={() => submit()}
-						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
-					>
-						{customInput ? "Submit" : "Submit thinking"}
-					</Button>
-				</div>
-			</div>
+			</QuestionResponse>
 			</div>
 		</div>
 	);

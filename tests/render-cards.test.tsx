@@ -175,7 +175,7 @@ describe("render smoke tests", () => {
 		assert.match(html, /Why this answer\? Whatever comes to mind/, "placeholder invites, not apologizes (owner, placeholder round 2026-10-07)");
 		assert.ok(!html.includes("optional"), "the field is never called optional");
 		assert.match(html, /Submit answer/, "send becomes Submit answer");
-		assert.match(html, /↵ submits · ⇧↵ newline/, "the standard chord is discoverable (owner round 5)");
+		assert.doesNotMatch(html, /↵ submits|⇧↵ newline/);
 		// The v1 desync bug: options are buttons with ARIA roles, not native inputs.
 		assert.ok(!html.includes('type="radio"'), "no native radio inputs");
 		assert.ok(html.includes('role="radio"'), "button-based radio role present");
@@ -236,22 +236,10 @@ describe("render smoke tests", () => {
 		assert.match(html, /malformed/);
 	});
 
-	it("phase scales the thinking field: teaching invites depth, probing stays quick", () => {
-		const teach = renderToStaticMarkup(
-			<QuestionDock
-				toolName="quiz"
-				toolCallId="t1"
-				input={quizInput as never}
-				expanded={true}
-				phase="teach"
-				onExpand={() => {}}
-				onSubmit={() => {}}
-			/>,
-		);
-		assert.ok(teach.includes("min-h-[4.5rem]"), "teach: a generous dump area");
-		const probe = renderDock({ toolName: "quiz", toolCallId: "q1", input: quizInput as never });
-		assert.ok(!probe.includes("min-h-[4.5rem]"), "probe (default): stays compact");
-		assert.ok(probe.includes("min-h-10"), "probe: one quiet row");
+	it("the empty thinking editor starts on one line", () => {
+		const html = renderDock({ toolName: "quiz", toolCallId: "q1", input: quizInput as never });
+		assert.match(html, /min-h-9/);
+		assert.doesNotMatch(html, /min-h-\[4.5rem\]/);
 	});
 
 	it("text-mode asks keep Enter-to-submit and the answer label", () => {
@@ -303,7 +291,7 @@ describe("render smoke tests", () => {
 		const answer = buildAnswer(askQD(), { other: "Fairly confident — but shaky on applications" });
 		const html = renderToStaticMarkup(<AnsweredCard answer={answer} />);
 		assert.ok(html.includes('data-testid="answered-other"'), "the Other answer is an option row");
-		assert.match(html, /border-primary bg-accent/, "styled like its selected siblings");
+		assert.match(html, /data-testid="answered-other"[^>]*bg-accent/, "styled like its selected siblings");
 		assert.match(html, /shaky on applications/, "the typed words render");
 		// Inside the options container — same list, not a loose quote outside it.
 		assert.ok(

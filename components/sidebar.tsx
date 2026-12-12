@@ -1,12 +1,13 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "@/components/navigation";
 import { usePathname, useRouter } from "@/components/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { ChevronRightIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { ChevronRightIcon, DumbbellIcon, FolderPlusIcon, KeyRoundIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -102,6 +103,22 @@ declare global {
 			dismissStartupMessage?: (id: string) => Promise<boolean>;
 		};
 	}
+}
+
+const sidebarIcon = "text-muted-foreground hover:bg-transparent hover:text-foreground dark:hover:bg-transparent";
+const sidebarAction = "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground";
+const ProviderKeyHost = createContext<HTMLDivElement | null>(null);
+
+// The current page still owns setup, including draft preservation and Escape.
+export function ProviderKeyAction({ onOpen }: { onOpen: () => void }) {
+	const host = useContext(ProviderKeyHost);
+	return host && createPortal(
+		<button type="button" className={sidebarAction} data-testid="setup-cta-keys" onClick={onOpen}>
+			<KeyRoundIcon className="size-3" />
+			Add a provider key
+		</button>,
+		host,
+	);
 }
 
 const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
@@ -235,7 +252,7 @@ export function SidebarToggle() {
 				aria-hidden={open}
 				tabIndex={open ? -1 : 0}
 				onClick={toggle}
-				className={cn("sidebar-motion duration-200", open ? "pointer-events-none opacity-0" : "opacity-100")}
+				className={cn(sidebarIcon, "sidebar-motion duration-200", open ? "pointer-events-none opacity-0" : "opacity-100")}
 			>
 				{/* Owner, round 6: size-4, SAME as the close glyph — the toggle
 				    must not grow when the sidebar is closed (it did: size-5 here).
@@ -314,7 +331,7 @@ export function SessionRow({
 			className={cn(
 				"relative flex w-full items-center gap-2 pr-[17px] text-left",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
-				active ? "bg-accent/60" : "hover:bg-accent/35",
+				active && "bg-accent/60",
 				kbdSelected && !active && "bg-accent/45 ring-1 ring-inset ring-border",
 			)}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
@@ -397,7 +414,7 @@ function useCollapsedSections() {
 	return { collapsed, toggleSection };
 }
 
-function SessionsSidebar() {
+function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTMLDivElement | null) => void }) {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
 	const { open, toggle } = useSidebar();
@@ -811,13 +828,11 @@ function SessionsSidebar() {
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
 				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-1">
+				<div className="lh-drag lh-lights-gutter flex items-center justify-between pl-2 pr-1 py-2">
 					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
 					    home link, still vertically centered by the band's items-center.
 					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
 					    with the lights' own edge-inset as the gap. */}
-					{/* Hover mirrors the ghost toggle buttons (owner ask, 2026-09-17):
-					    same size-9 chip geometry, same hover:bg-accent treatment. */}
 					<Hint
 						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
 						// of the logo, carrying its real shortcut: ⌘G jumps to
@@ -830,32 +845,32 @@ function SessionsSidebar() {
 						<Link
 							href="/"
 							aria-label="Home"
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md"
 						>
 							<LhMark className="size-6" />
 						</Link>
 					</Hint>
-					<div className="lh-no-drag flex items-center">
-						<Hint label="Search sessions" action="sessions-search" side="bottom">
-							<Button ref={searchButton} variant="ghost" size="icon" aria-label="Search sessions"
-								aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : focusSearch}>
-								<SearchIcon className="size-4" />
+					<Hint label="Close sidebar" action="toggle-sidebar">
+						<Button className={cn("lh-no-drag", sidebarIcon)} variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={toggle}>
+							<PanelLeftCloseIcon className="size-4" />
+						</Button>
+					</Hint>
+				</div>
+				<div className="mb-2 flex items-center justify-end gap-1 px-1" role="group" aria-label="Session tools">
+					<Hint label="Search sessions" action="sessions-search" side="bottom">
+						<Button ref={searchButton} className={sidebarIcon} variant="ghost" size="icon-sm" aria-label="Search sessions"
+							aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : focusSearch}>
+							<SearchIcon className="size-4" />
+						</Button>
+					</Hint>
+					{organization && (
+						<Hint label="Add folder" side="bottom">
+							<Button className={sidebarIcon} variant="ghost" size="icon-sm" aria-label="Add folder" data-testid="sidebar-add-folder"
+								onClick={() => setCreatingFolder({ parentId: null })}>
+								<FolderPlusIcon className="size-4" />
 							</Button>
 						</Hint>
-						{organization && (
-							<Hint label="Add folder" side="bottom">
-								<Button variant="ghost" size="icon" aria-label="Add folder" data-testid="sidebar-add-folder"
-									onClick={() => setCreatingFolder({ parentId: null })}>
-									<FolderPlusIcon className="size-4" />
-								</Button>
-							</Hint>
-						)}
-						<Hint label="Close sidebar" action="toggle-sidebar">
-							<Button variant="ghost" size="icon" aria-label="Close sidebar" onClick={toggle}>
-								<PanelLeftCloseIcon className="size-4" />
-							</Button>
-						</Hint>
-					</div>
+					)}
 				</div>
 
 				{searchOpen && (
@@ -933,12 +948,12 @@ function SessionsSidebar() {
 											if (searching) toggleFolder(`section:${kind}`);
 											else toggleSection(kind);
 										}}
-										className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-accent/35 hover:text-foreground">
-										<ChevronRightIcon aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />
+										className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground">
 										{label}
+										<ChevronRightIcon aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />
 									</button>
 									<Hint label={`New ${label.toLowerCase()} session`}>
-										<Button variant="ghost" size="icon-sm" className="text-muted-foreground"
+										<Button variant="ghost" size="icon-sm" className={sidebarIcon}
 											data-testid={kind === "teach" ? "new-session" : "new-session-practice"}
 											aria-label={`New ${label.toLowerCase()} session`} onClick={() => router.push(draft)}>
 											<PlusIcon className="size-4" />
@@ -968,13 +983,14 @@ function SessionsSidebar() {
 					{/* Settings entry (settings-app wave): same row language as
 					    New session — quiet, bottom-pinned, opens the centered
 					    dialog (also mod+, in the keyboard registry). */}
-					<div className="px-3 pb-3 pt-1">
+					<div className="px-1 pb-3 pt-1">
+						<div ref={onProviderKeyHost} />
 						<Hint label="Settings" action="open-settings" side="right">
 							<button
 								type="button"
 								onClick={() => openSettings()}
 								data-testid="settings-entry"
-								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className={sidebarAction}
 							>
 								<SettingsIcon className="size-3" />
 								Settings
@@ -1119,14 +1135,17 @@ function SessionsSidebar() {
 
 /** The app frame: sidebar inline + content. Rendered once in the root layout. */
 export function AppShell({ children }: { children: React.ReactNode }) {
+	const [providerKeyHost, setProviderKeyHost] = useState<HTMLDivElement | null>(null);
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const pathname = usePathname();
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
-				<SessionsSidebar />
-				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+				<SessionsSidebar onProviderKeyHost={setProviderKeyHost} />
+				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>
+					<ProviderKeyHost.Provider value={providerKeyHost}>{children}</ProviderKeyHost.Provider>
+				</FilePathDropZone>
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}

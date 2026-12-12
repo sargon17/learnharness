@@ -129,7 +129,7 @@ test("the question card stand-in mirrors the pending card: options, I don't know
 	const rows = quiz.options.firstElementChild!.children;
 	assert.equal(rows.length, 3, "two options + I don't know");
 	assert.ok(quiz.question.lastElementChild!.classList.contains("font-normal"));
-	assert.ok(quiz.options.firstElementChild!.classList.contains("divide-border/50!"));
+	assert.doesNotMatch(quiz.options.firstElementChild!.className, /divide-|border-/);
 	for (const row of rows) {
 		assert.ok(row.classList.contains("items-start"));
 		assert.doesNotMatch(row.className, /border-dashed/);
