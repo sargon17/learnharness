@@ -12,9 +12,17 @@ open dist-native/LearnHarness.app
 
 `npm run native:mac -- --skip-web` reuses an existing `dist-server/standalone`.
 Requirements: Apple Silicon, macOS 14 or later, Xcode command line tools
-(`clang`, `strip`, `codesign`). The first build downloads the official Node.js
-runtime (pinned version and SHA-256 in `scripts/build-native-macos.mjs`) into
-`.cache/native-node/`.
+(`clang`, `strip`, `codesign`). The first build downloads Bun (pinned versions
+and SHA-256 in `scripts/build-native-macos.mjs`) into `.cache/native-bun/`.
+
+The server runs on **Bun**, not Node: `bun build --compile` puts the host, the
+server, the image workers and every npm dependency (N-API addons and Photon's
+WASM too) into one executable, `Contents/MacOS/lh-server`. The app has no Node
+binary and no `node_modules`. The Electron build (Windows, Linux) still runs
+the same server on Node. The default build compiles ahead of time with
+`bun compile` (experimental, so the build pins one Bun canary from npm);
+`npm run native:mac -- --jit` uses `bun build --compile` on stable Bun.
+MISSION.md compares both.
 
 ## Why not `scriptc` and libnode
 
@@ -30,29 +38,54 @@ compiles from TypeScript, and starts its server through a launcher that
   building Node from source for every upgrade.
 - `scriptc` is not installed on the build Mac and is not needed by anything else.
 
-So the shell is plain Objective-C (`native/macos/main.m`, about 1,150 lines) and
-the app bundles the official `node` binary, the same Node line as Electron 44
-(24.22.0), so the server and its N-API modules (`@resvg/resvg-js`,
-`@napi-rs/canvas`) run as they do under Electron.
+So the shell is plain Objective-C (`native/macos/main.m`, about 1,150 lines).
+The JavaScript half was first the official `node` binary plus the Electron
+server payload (284 MB app); it is now one Bun executable (see below).
 
 ## Architecture
 
 ```
 LearnHarness.app/Contents
 ├── MacOS/LearnHarness        Cocoa: window, menus, WKWebView, dialogs, sign-in windows
+├── MacOS/lh-server           Bun executable (native/bun/main.mjs): host + server + workers + deps
 └── Resources
     ├── bridge.js             window.lh, injected at document start (main frame only)
-    ├── node/node             Node.js 24.22.0 (official darwin-arm64 binary)
-    ├── host/native/host.cjs  the Node half of electron/main.cjs
-    ├── host/shell/*.cjs      electron/{chatgpt,subscriptions,front,startup-messages,…}.cjs, unchanged
-    └── server/standalone     the same server payload electron-builder ships
+    └── server/               files the server reads: dist-client, prompts, core-plugins,
+                              plugin-authoring, scripts/plugin-loader.cjs, vendor/pdfjs-dist fonts
 ```
 
-Processes: the app, `node host.cjs`, `node server.mjs`, and WebKit's own XPC
-helpers (WebContent, Networking, GPU). The app and the host talk over one Unix
-socket on fd 3 (newline-delimited JSON). The host talks to the server over
-inherited Node IPC, exactly as Electron's main process does. If the app dies,
-the socket closes and the host stops the server and exits.
+Processes: the app, `lh-server` as the host (`native/host.cjs` with the
+unchanged `electron/{chatgpt,subscriptions,front,startup-messages,…}.cjs`
+bundled in), `lh-server` again as the server (`LH_NATIVE_ROLE=server`,
+`src/http/server.ts` on `Bun.serve`), and WebKit's own XPC helpers
+(WebContent, Networking, GPU). The app and the host talk over one Unix socket
+on fd 3 (newline-delimited JSON). The host talks to the server over inherited
+IPC, exactly as Electron's main process does. If the app dies, the socket
+closes and the host stops the server and exits.
+
+### What the Bun executable needs
+
+- `LH_APP_ROOT` (set by the app) replaces `config.ts`'s `ROOT`: in the
+  executable `import.meta.url` is `/$bunfs/…`, so files on disk are found from
+  `Resources/server`.
+- The two image workers are extra entry points; `lib/bun-standalone.ts` gives
+  `new Worker()` their embedded names (`./native/bun/*-worker.mjs`).
+- Bun bakes `__dirname` in at build time, so Photon would read its WASM from
+  the build checkout. `native/bun/photon-wasm.mjs` embeds the file and
+  `photon.mjs` redirects that one read.
+- pdfjs finds `@napi-rs/canvas` and its fake worker through runtime `require`
+  and `import()`; `loadPdfjs` (pdf-ops.ts) loads both with literal imports and
+  gives pdfjs a canvas factory.
+- pi-ai's OAuth flows and Bedrock client are variable imports;
+  `native/bun/main.mjs` registers pi-ai's literal-import loaders.
+- Bun's `net.Socket` cannot adopt an fd, so the host reads fd 3 with a stream
+  and writes it with `fs.writeSync`.
+- `electron` is external: `headless.ts` must not bundle the npm package, which
+  downloads Electron and re-runs `process.execPath`.
+- Plugin backends (`core-plugins/*/backend.cjs`, the user's plugins) still load
+  from disk at run time.
+- `LH_NATIVE_ROLE=selftest lh-server` checks the workers, the addons, pdfjs and
+  (with `LH_SELFTEST_BROWSER=1`) a demo in the system Chrome. The build runs it.
 
 ### Desktop API capability
 
@@ -94,6 +127,9 @@ to `Electron` (`components/sidebar.tsx`), so the desktop chrome CSS applies.
 - **Demo browser service.** Electron serves demos with its own Chromium
   (`--browser-service`). There is no Chromium in the native app, so the server
   uses its existing fallback: system Chrome or `CHROME_PATH`.
+- **Runtime.** Bun, not Node 24. The server code is the same; under Bun it
+  listens with `Bun.serve` (`src/http/bun-serve.ts`) instead of
+  `@hono/node-server`.
 - **Separate identity.** Bundle id `com.learnharness.native`, data in
   `~/Library/Application Support/LearnHarness-Native`, app origin
   `http://127.0.0.1:43128`. The Electron app (43127, `LearnHarness`) can run

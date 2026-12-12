@@ -4,6 +4,13 @@
     python3 native/bench/measure.py --electron dist/mac-arm64/LearnHarness.app \
         --native dist-native/LearnHarness.app --template <home-template> --runs 5
 
+Several native builds (for example the Node, Bun JIT and Bun AOT servers):
+
+    python3 native/bench/measure.py --app node=<app> --app jit=<app> \
+        --app aot=<app> --template <home-template> --runs 5
+
+Every --app is driven as a native app; its label names it in the results.
+
 Each run copies <home-template> (a fake home with a configured data folder) to
 a fresh directory and starts the app with CFFIXED_USER_HOME pointing at it,
 so the run never reads or writes the real user's data. (WebKit's own website
@@ -188,7 +195,8 @@ def stop(pid, exe):
     time.sleep(3)
 
 
-def run_once(kind, app, template, launch_only=False):
+def run_once(label, app, template, launch_only=False):
+    kind = "electron" if label == "electron" else "native"
     home = tempfile.mkdtemp(prefix=f"lh-bench-{kind}-")
     shutil.rmtree(home)
     shutil.copytree(template, home, symlinks=True)
@@ -243,8 +251,9 @@ def du_mb(path):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--electron", required=True)
-    p.add_argument("--native", required=True)
+    p.add_argument("--electron")
+    p.add_argument("--native")
+    p.add_argument("--app", action="append", default=[], help="label=path of a native app build; repeatable")
     p.add_argument("--template", required=True, help="fake home with Library/Application Support/<app>/ prepared")
     p.add_argument("--runs", type=int, default=5)
     p.add_argument("--out", default="-")
@@ -256,12 +265,16 @@ def main():
     MOCK_LOG = a.mock_log
     global PROBE
     PROBE = a.probe
-    result = {"bundle_mb": {"electron": du_mb(a.electron), "native": du_mb(a.native)}, "runs": {"electron": [], "native": []}}
-    for kind, app in (("electron", a.electron), ("native", a.native)):
+    apps = [(k, v) for k, v in (("electron", a.electron), ("native", a.native)) if v]
+    apps += [tuple(spec.split("=", 1)) for spec in a.app]
+    if not apps:
+        p.error("give --electron/--native or --app label=path")
+    result = {"bundle_mb": {k: du_mb(v) for k, v in apps}, "runs": {k: [] for k, _ in apps}}
+    for kind, app in apps:
         print(f"[bench] {kind}: warm-up run (discarded)", file=sys.stderr)
         run_once(kind, app, a.template, a.launch_only)
     for i in range(a.runs):  # interleaved so drift hits both alike
-        for kind, app in (("electron", a.electron), ("native", a.native)):
+        for kind, app in apps:
             r = run_once(kind, app, a.template, a.launch_only)
             print(f"[bench] {kind} run {i + 1}: {r}" if a.launch_only else f"[bench] {kind} run {i + 1}: {r['launch_ms']} ms, {r['rss_launch_mb']} MB → {r['rss_used_mb']} MB ({r['use']})", file=sys.stderr)
             result["runs"][kind].append(r)

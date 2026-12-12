@@ -17,6 +17,7 @@ import { runServerStartup } from "../server/startup.ts";
 import { createApp } from "./app.ts";
 import { listenArgs, loadDotEnv } from "./args.ts";
 import { routes } from "./routes.ts";
+import { bunServe } from "./bun-serve.ts";
 
 loadDotEnv(ROOT, "production");
 const args = listenArgs();
@@ -29,14 +30,18 @@ const spa = existsSync(path.join(clientDir, "index.html")) ? { clientDir } : und
 if (!spa) console.warn(`[lh-server] no client build at ${clientDir}: serving /api only (run \`npm run build\`)`);
 
 await runServerStartup();
-const server = serve({ fetch: createApp({ spa }).fetch, port, hostname }, (info) => {
+const onListening = (info: { address: string; port: number }) => {
 	console.log(`[lh-server] listening on http://${info.address.includes(":") ? `[${info.address}]` : info.address}:${info.port}`);
 	// The desktop shell (PORT=0) forwards /api here once it hears the port.
 	process.send?.({ channel: "lh:server", op: "listening", port: info.port });
 	// The window's first reads arrive while its bundle still evaluates: load
 	// their route modules in that idle time, not on the first request.
 	for (const entry of routes) if (entry.prewarm) entry.load().catch(() => {});
-});
+};
+const appFetch = createApp({ spa }).fetch;
+// Under Bun (the native macOS app) Hono runs on Bun.serve; @hono/node-server's
+// node:http bridge is for Node and Electron.
+const server = bunServe ? bunServe(appFetch, port, hostname, onListening) : serve({ fetch: appFetch, port, hostname }, onListening);
 
 // main.cjs stops the child with SIGTERM. The default would skip process "exit"
 // handlers (web-subscriptions closes its browser there), so exit explicitly.
