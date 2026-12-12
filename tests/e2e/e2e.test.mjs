@@ -11,6 +11,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import puppeteer from "puppeteer-core";
 import { apiRoutes, corePluginIds, ROOT, settingsSections } from "./manifest.mjs";
 
@@ -428,6 +430,88 @@ test("browser: lesson text aligns with the composer by default and wider choices
 	await choose("Home");
 	assert.equal(await width(), initial);
 });
+
+test("browser: composer model and effort save to the draft default or the open session", async () => {
+	// Expose bundled models in this keyless tab. All record reads, validation,
+	// clamping and writes still use the real isolated server.
+	const models = ["anthropic", "openai"].flatMap(provider => getBuiltinModels(provider)
+		.filter(m => ["claude-sonnet-4-6", "gpt-5.4", "gpt-5.4-mini"].includes(m.id))
+		.map(m => ({ ...m, supportedLevels: getSupportedThinkingLevels(m) })));
+	// Two providers may advertise the same model ID. Favoriting one must
+	// never pin or select the other.
+	models.push({ ...models.find(m => m.id === "gpt-5.4-mini"), provider: "chatgpt" });
+	await freshPage();
+	problems.length = 0;
+	await page.evaluateOnNewDocument(entries => {
+		const request = window.fetch;
+		window.fetch = async (...args) => {
+			const res = await request(...args);
+			if (args[0] !== "/api/models") return res;
+			return Response.json({ ...await res.json(), models: entries });
+		};
+	}, models);
+	const trigger = '[data-testid="stats-model"]';
+	const field = '[data-testid="model-search"]';
+	const selected = value => page.waitForSelector(`[data-effort-level="${value}"][aria-checked="true"]`);
+	const press = key => page.keyboard.press(key);
+	const read = async route => (await (await fetch(origin + route)).json()).settings;
+	const before = (await read("/api/settings")).models;
+	await page.goto(origin + "/");
+	await page.waitForSelector(trigger);
+	await page.keyboard.down("Control");
+	await press("k");
+	await page.keyboard.up("Control");
+	await page.waitForSelector(field + ":focus");
+	await page.type(field, "gpt");
+	await press("ArrowDown");
+	await press("Enter");
+	await page.waitForSelector('[data-effort-level="low"]:focus');
+	await press("ArrowDown");
+	await press("Enter");
+	await selected("medium");
+	await press("ArrowLeft");
+	assert.ok(await page.$(field + ":focus"));
+	const saved = (await read("/api/settings")).models;
+	assert.deepEqual(saved.strong.model, { provider: "openai", id: "gpt-5.4-mini" });
+	assert.equal(saved.strong.thinkingLevel, "medium");
+	assert.deepEqual(saved.cheap, before.cheap);
+	assert.deepEqual(saved.vision, before.vision);
+	await press("Tab");
+	await press("Enter");
+	await page.waitForSelector('[data-provider="openai"][aria-selected="true"] + button[aria-pressed="true"]');
+	assert.ok(await page.$('[data-provider="chatgpt"][aria-selected="false"] + button[aria-pressed="false"]'));
+	await press("Escape");
+	await page.waitForSelector(field, { hidden: true });
+	for (const id of Object.values(CHATS)) {
+		await page.goto(origin + "/chat/" + id);
+		await page.waitForSelector(trigger);
+		await page.click(trigger);
+		await page.waitForSelector(field + ":focus");
+		await page.click('button[aria-label="Favorites"]');
+		await page.waitForSelector('[data-testid="model-option-gpt-5_4-mini"][data-provider="openai"]');
+		assert.equal(await page.$$eval('[data-testid="model-list"] [role="option"]', els => els.length), 1);
+		await page.click('[data-testid="model-option-gpt-5_4-mini"]');
+		await selected("low");
+		await page.keyboard.down("Shift");
+		await press("Tab");
+		await page.keyboard.up("Shift");
+		await selected("medium");
+		await page.click('[data-effort-level="xhigh"]');
+		await selected("xhigh");
+		await page.click('button[aria-label="Anthropic"]');
+		await page.click('[data-testid="model-option-claude-sonnet-4-6"]');
+		await page.waitForSelector('[data-effort-level="high"][aria-checked="true"], [data-effort-level="max"][aria-checked="true"]');
+		assert.equal(await page.$('[data-effort-level="xhigh"]'), null);
+		const session = await read("/api/chats/" + id);
+		assert.deepEqual(session.model, { provider: "anthropic", id: "claude-sonnet-4-6" });
+		assert.equal(await page.$eval('[role="radio"][aria-checked="true"]', el => el.dataset.effortLevel), session.thinkingLevel);
+		assert.deepEqual((await read("/api/settings")).models, saved);
+		await page.mouse.click(10, 10);
+		await page.waitForSelector(field, { hidden: true });
+	}
+	assert.deepEqual(problems, []);
+});
+
 
 // ---- API sweep (after the browser tests: it mutates the throwaway data dir) ----
 const fill = (pattern) => pattern.replace(/\[\.\.\.[^\]]+\]/g, "e2e/x").replace(/\[[^\]]+\]/g, "e2e-missing");

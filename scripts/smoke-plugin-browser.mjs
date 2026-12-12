@@ -1354,8 +1354,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 		assert.equal(await page.$eval('[data-smoke-question-rich]', node => node.dataset.immutable), "true", "Public rich-question mount receives immutable normalized context/input");
 		assert.equal(await page.$eval(questionEditor, node => !!node.closest("form")), false, "Plugin answer editing must sit outside the host submit form");
 		const toolbar = await page.$('[data-testid="stats-bar"]');
-		assert.ok(await page.$('[data-testid="stats-model"]'), "Host model control remains present");
-		assert.ok(await page.$('[data-testid="stats-thinking"]'), "Host model-thinking control remains present");
+		assert.ok(await page.$('[data-testid="stats-model"][aria-haspopup="dialog"]'), "Host model and effort control remains present");
 		assert.equal(await page.$('[data-testid="stats-bar"] [data-testid="dictation-toggle"]'), null, "The idle host microphone stays hidden");
 		const draftText = "  exact offline answer\n\tsecond line  \n";
 		await page.locator(questionEditor).fill(draftText);
