@@ -65,8 +65,9 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 const QC_LABEL = "mb-1 text-xs font-medium text-muted-foreground";
 const QC_QUESTION = "mb-3 font-medium";
 const QC_CONTEXT = "mb-3 text-sm text-muted-foreground";
-const QC_OPTION_LIST = "flex flex-col gap-2 pb-2";
-const QC_OPTION_ROW = "flex items-center gap-3 rounded-[4px] border px-3 py-2 text-left text-sm outline-none transition-colors";
+const QC_OPTION_LIST = "-mx-4 flex flex-col divide-y divide-border/60 border-y border-border/60";
+const QC_OPTION_ROW = "flex items-start gap-3 px-4 py-2 text-left text-sm outline-none ring-inset transition-colors focus-visible:ring-1 focus-visible:ring-ring";
+const QC_OPTION_ALIGN = "mt-[max(0px,calc(var(--lh-prose-size)*0.75-0.5rem))]";
 const QC_OPTION_MARK = "flex size-4 shrink-0 items-center justify-center border";
 const QC_OPTION_LETTER = "text-[0.625rem] font-medium leading-none";
 const QC_OTHER_INPUT = "lh-input w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground";
@@ -125,20 +126,20 @@ export function questionCardStandIn(doc: Document, c: QuestionCardContent): { qu
 		el("div", QC_QUESTION, ...contents(c.question)),
 	);
 	if (c.context) question.append(el("div", QC_CONTEXT, ...contents(c.context)));
-	const mark = (round: boolean) => el("span", cn(QC_OPTION_MARK, round ? "rounded-full" : "rounded-sm", "border-muted-foreground/40"));
+	const mark = (round: boolean, align = false) => el("span", cn(QC_OPTION_MARK, align && QC_OPTION_ALIGN, round ? "rounded-full" : "rounded-sm", "border-muted-foreground/40"));
 	const list = el("div", QC_OPTION_LIST);
 	for (const [i, option] of c.options.entries()) {
-		const icon = mark(!c.multiSelect);
+		const icon = mark(!c.multiSelect, true);
 		const letter = c.optionLetters?.[i];
 		if (letter) icon.append(el("span", QC_OPTION_LETTER, letter));
 		list.append(el("button", QC_OPTION_ROW, icon, el("span", "", ...contents(option))));
 	}
-	if (c.kind === "quiz") list.append(el("button", cn(QC_OPTION_ROW, "border-dashed"), mark(true), el("span", "", "I don't know")));
+	if (c.kind === "quiz") list.append(el("button", QC_OPTION_ROW, mark(true), el("span", "", "I don't know")));
 	if (c.kind === "ask") {
 		const input = el("div", cn(pathInputClassName(true), QC_OTHER_INPUT));
 		input.dataset.empty = "true";
 		input.dataset.placeholder = OTHER_PLACEHOLDER;
-		list.append(el("div", cn(QC_OPTION_ROW, "border-dashed"), mark(!c.multiSelect), input));
+		list.append(el("div", QC_OPTION_ROW, mark(!c.multiSelect), input));
 	}
 	const options = el("div", "", list);
 	const confidence = c.kind === "quiz"
@@ -923,13 +924,13 @@ function QuestionDockForm({
 							onClick={() => toggle(i)}
 							className={cn(
 								QC_OPTION_ROW,
-								isSel ? "border-primary bg-accent" : "hover:bg-accent/50",
+								isSel ? "bg-accent" : "hover:bg-accent/50",
 								i === kbdIdx && !isSel && "ring-1 ring-border bg-accent/40",
 							)}
 						>
 							<span
 								className={cn(
-									QC_OPTION_MARK,
+									QC_OPTION_MARK, QC_OPTION_ALIGN,
 									qd.mode === "multi-select" ? "rounded-sm" : "rounded-full",
 									isSel ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
 								)}
@@ -972,16 +973,14 @@ function QuestionDockForm({
 						data-kbdrow={optionCount}
 						aria-pressed={sel.dontKnow}
 						className={cn(
-							// Option-row layout + radio circle (owner); the dashed
-							// outline stays — this is the deliberate non-answer.
-							QC_OPTION_ROW, "border-dashed",
-							sel.dontKnow ? "border-primary text-foreground" : "text-muted-foreground",
+							QC_OPTION_ROW,
+							sel.dontKnow ? "bg-accent text-foreground" : "text-muted-foreground",
 							kbdIdx === optionCount && !sel.dontKnow && "ring-1 ring-border bg-accent/40",
 						)}
 					>
 						<span
 							className={cn(
-								QC_OPTION_MARK, "rounded-full",
+								QC_OPTION_MARK, "self-center rounded-full",
 								sel.dontKnow
 									? "border-primary bg-primary text-primary-foreground"
 									: "border-muted-foreground/40",
@@ -1002,13 +1001,13 @@ function QuestionDockForm({
 						onClick={selectOther}
 						className={cn(
 							QC_OPTION_ROW,
-							sel.otherSelected ? "border-primary bg-accent" : "border-dashed hover:bg-accent/50",
+							sel.otherSelected ? "bg-accent" : "hover:bg-accent/50",
 							kbdIdx === optionCount && !sel.otherSelected && "ring-1 ring-border bg-accent/40",
 						)}
 					>
 						<span
 							className={cn(
-								QC_OPTION_MARK,
+								QC_OPTION_MARK, "self-center",
 								qd.mode === "multi-select" ? "rounded-sm" : "rounded-full",
 								sel.otherSelected
 									? "border-primary bg-primary text-primary-foreground"
@@ -1108,13 +1107,8 @@ function QuestionDockForm({
 				</div>
 			</div>
 
-			{/* The learner's half of the dock — a composer TWIN: a labeled, bordered
-			    field with Submit docked inside, exactly like the chat composer's
-			    send. Select modes get "Your thinking" (Enter makes a newline — it
-			    is for dumping, soon dictated; the button submits); text mode
-			    keeps "Your answer" with Enter-to-submit. */}
 			<form
-				className="border-t border-border/60 p-1.5"
+				className="border-t border-border/60"
 				onSubmit={(e) => {
 					e.preventDefault();
 					submit();
@@ -1122,9 +1116,8 @@ function QuestionDockForm({
 			>
 				<div
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
-					className="rounded-[4px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium text-muted-foreground">
+					<div className="px-4 pt-2 text-xs font-medium text-muted-foreground">
 						{qd.mode === "text" ? "Your answer" : "Your thinking"}
 					</div>
 					{qd.mode === "text" ? (
@@ -1154,7 +1147,7 @@ function QuestionDockForm({
 								}
 							}}
 							placeholder="Type your answer…"
-							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-4 py-2 outline-none placeholder:text-muted-foreground"
 						/>
 					) : (
 						<PathInput
@@ -1186,15 +1179,15 @@ function QuestionDockForm({
 							}}
 							placeholder="Why this answer? Whatever comes to mind."
 							className={cn(
-								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
+								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-4 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,
 								// probing stays quick.
 								phase === "teach" ? "min-h-[4.5rem]" : "min-h-10",
 							)}
 						/>
 					)}
-					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+					<div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
+						<span aria-hidden className="pl-2 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
 						<Button

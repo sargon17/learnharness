@@ -159,9 +159,9 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			    Shift+Enter makes a newline — less to decide about. */}
 			<div
 				data-testid="practice-thinking-field"
-				className="m-1.5 rounded-[4px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+				className="border-t border-border/60"
 			>
-				<div className="px-2.5 pt-2 text-xs font-medium text-muted-foreground">
+				<div className="px-4 pt-2 text-xs font-medium text-muted-foreground">
 					Your thinking
 				</div>
 				<PathInput
@@ -190,15 +190,15 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					}}
 					placeholder="Work here, think out loud."
 					className={cn(
-						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
+						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pb-2 outline-none placeholder:text-muted-foreground",
 					)}
 				/>
 				{/* The submit row (owner round 4, 2026-10-05): IDENTICAL to the
 				    question dock's — hint left, the SAME Button (h-9, px-3.5),
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
-				<div className="flex items-center justify-between gap-2 p-1">
-					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+				<div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
+					<span aria-hidden className="pl-2 text-xs text-muted-foreground">
 						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 					</span>
 					<Button

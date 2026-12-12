@@ -142,10 +142,50 @@ test("browser: pages render without errors", async (t) => {
 	});
 });
 
+test("browser: Home and both drafts share one aligned prompt input", async () => {
+	const editor = '[data-slot="input-group"] [data-slot="input-group-control"]';
+	for (const route of ["/", "/chat/new", "/chat/new?mode=practice"]) {
+		await visit(route, editor);
+		await page.evaluate(() => document.fonts.ready);
+		assert.deepEqual(await page.$eval(editor, el => {
+			const send = el.closest("form").querySelector("button[type=submit]");
+			const center = element => element.getBoundingClientRect().top + element.offsetHeight / 2;
+			return [getComputedStyle(el).fontSize, center(el) - center(send), send.disabled];
+		}), ["14px", 0, true]);
+		await page.click(editor);
+		await page.keyboard.type("First");
+		await page.keyboard.down("Shift");
+		await page.keyboard.press("Enter");
+		await page.keyboard.up("Shift");
+		await page.keyboard.type("Second");
+		assert.match(await page.$eval(editor, el => el.innerText), /First\n+Second/);
+		assert.equal(await page.$eval(editor, el => el.closest("form").querySelector("button[type=submit]").disabled), false);
+		assert.deepEqual(problems, []);
+	}
+});
+
+test("browser: grouped graph actions open the file menu and chain table", async () => {
+	const group = '[data-slot="button-group"][aria-label="Knowledge graph actions"]';
+	await visit("/", group);
+	assert.deepEqual(await page.$$eval(group + " button", buttons => buttons.map(el => el.dataset.testid)), ["open-chain-table", "import-notes"]);
+	await page.click('[data-testid="import-notes"]');
+	await page.waitForSelector('[role="menuitem"]');
+	await page.keyboard.press("Escape");
+	await page.click('[data-testid="open-chain-table"]');
+	await page.waitForSelector('[data-testid="chain-table-close"]');
+	await page.click('[data-testid="chain-table-close"]');
+	assert.deepEqual(problems, []);
+});
+
 test("browser: unfiled threads have a single inset and the session header stays compact", async () => {
 	const row = `[data-session-id="${CHATS.teach}"]`;
 	await visit(`/chat/${CHATS.teach}`, '[data-testid="user-message"]');
 	await page.waitForSelector(row);
+	assert.deepEqual(await page.$eval(".lh-session-header", el => {
+		const body = el.parentElement.querySelector(".lh-session-body");
+		return [el.offsetHeight, getComputedStyle(el).borderBottomWidth,
+			body.getBoundingClientRect().top, getComputedStyle(el, "::before").backgroundImage.includes("linear-gradient")];
+	}), [44, "0px", 0, true]);
 	assert.deepEqual(await page.$eval(row, el => {
 		const title = el.querySelector("span");
 		return [title.getBoundingClientRect().left - el.closest("section").getBoundingClientRect().left,

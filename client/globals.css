@@ -230,6 +230,39 @@ body {
 	font-weight: var(--lh-heading-weight, 900);
 }
 
+[data-session-surface] {
+	--session-header-height: 2.75rem;
+}
+
+.lh-session-header {
+	height: var(--session-header-height);
+}
+
+.lh-session-header::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 -1rem;
+	z-index: -1;
+	pointer-events: none;
+	background: linear-gradient(to bottom, var(--background), color-mix(in srgb, var(--background) 96%, transparent) 55%, transparent);
+}
+
+/* Find inserts a toolbar between the header and body and needs its own space. */
+.lh-session-header + .lh-session-body {
+	margin-top: calc(-1 * var(--session-header-height));
+}
+
+.lh-session-header + .lh-session-body [data-session-messages] {
+	padding-top: calc(var(--session-header-height) + 1rem);
+}
+
+@supports (corner-shape: superellipse(2)) {
+	.lh-composer {
+		border-radius: 22px;
+		corner-shape: superellipse(2);
+	}
+}
+
 /* lh-input (owner, typography round 2): lh-prose's 1.5 READING leading
    makes typing carets tower over the glyphs — the caret fills the line
    box (24px at 16px text, ~2× the glyph height). Inputs are not

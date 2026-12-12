@@ -312,7 +312,7 @@ export function SessionRow({
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
 			className={cn(
-				"relative flex w-full items-center gap-2 pr-3 text-left",
+				"relative flex w-full items-center gap-2 pr-[17px] text-left",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
 				active ? "bg-accent/60" : "hover:bg-accent/35",
 				kbdSelected && !active && "bg-accent/45 ring-1 ring-inset ring-border",
@@ -811,7 +811,7 @@ function SessionsSidebar() {
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
 				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
+				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-1">
 					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
 					    home link, still vertically centered by the band's items-center.
 					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
@@ -926,7 +926,7 @@ function SessionsSidebar() {
 						const expanded = sectionOpen(kind);
 						return (
 							<section key={kind} aria-label={label} className="mb-2">
-								<div className="mr-2 flex items-center gap-1">
+								<div className="mr-1 flex items-center gap-1">
 									<button type="button" aria-expanded={expanded} aria-controls={`threads-${kind}`}
 										onClick={() => {
 											setKbdIndex(null);
