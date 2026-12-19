@@ -15,10 +15,14 @@ PR #9's report (Node in the app) is in that branch's `MISSION.md`.
 - Both Bun builds were made and measured against the Node build of PR #9.
 - **Winner: AOT (`bun compile`)**, now the default of `npm run native:mac`.
   Against Bun JIT it uses 79 MB less RSS at launch and 92 MB less after a chat
-  turn, and its first window shows 243 ms sooner. It costs 29 MB of app size
-  and needs Bun's experimental compiler, which ships only in canary builds; the
-  build pins one canary from npm (immutable version + SHA-256). JIT stays one
-  flag away: `npm run native:mac -- --jit` (stable Bun 1.4.5).
+  turn, and its first window shows 243 ms sooner (December 11, AOT on a Bun
+  canary, JIT on Bun 1.4.5). It needs Bun's experimental compiler. JIT stays one
+  flag away: `npm run native:mac -- --jit`.
+- **Both builds now use stable Bun 1.5.0** (pinned by version + SHA-256), the
+  first release with `bun compile`. The AOT server uses the same memory as on
+  the canary, and the AOT app is now smaller than the JIT app. See
+  [Bun 1.5.0](#bun-150-december-19-2026); the full-app benchmark has not been
+  rerun on it.
 - Against Node (PR #9): app 272 → 195 MB (−28%), RSS at launch 600 → 453 MB
   (−24%), RSS after a chat turn 791 → 608 MB (−23%), first window 816 → 619 ms.
 - `--trim` works with both and saves nothing here (details below).
@@ -32,6 +36,8 @@ npm ci && npm run plugins:setup        # once per fresh checkout
 npm run native:mac                     # AOT (default)
 npm run native:mac -- --skip-web --jit # JIT, reusing dist-server/standalone
 ```
+
+The two output tails below are from December 11, before the move to Bun 1.5.0.
 
 AOT, clean checkout state (`rm -rf dist-client dist-server dist-native`), output tail
 (home folder shortened to `~`):
@@ -120,7 +126,42 @@ Under Node nothing changes: every new branch keys on `Bun.isStandaloneExecutable
 or the `Bun` global, or is equivalent (pdfjs worker and canvas globals are the
 same modules pdfjs loads itself).
 
-## Measurements
+## Bun 1.5.0 (December 19, 2026)
+
+Every build below is the same LearnHarness commit, so only Bun differs. No
+source change was needed, and the build-time self-test passes on each build.
+
+| Build                              | `lh-server`  | App (`du -sk`) | `lh-server` compile |
+| ---------------------------------- | ------------ | -------------- | ------------------- |
+| AOT, canary `1.5.0-canary.1` (old) | 167.8 MB     | 196.8 MB       | 6.8 s               |
+| **AOT, 1.5.0 (new default)**       | **168.7 MB** | **197.6 MB**   | 8.6 s (busy Mac)    |
+| JIT, 1.4.5 (old)                   | 137.2 MB     | 167.6 MB       | 0.8 s               |
+| JIT, 1.5.0                         | 187.2 MB     | 215.3 MB       | 0.8 s               |
+
+`--trim` still saves nothing: the AOT executable has the same size with it.
+
+**Server process only**, not the full app: `lh-server` started directly as the
+server with a copy of the template home, then one streamed reply from the mock
+model. 5 interleaved runs per build, median of runs 2–5, same MacBook Pro. The
+reply was saved in all 20 runs.
+
+| Metric                      | AOT canary | **AOT 1.5.0** | JIT 1.4.5 | JIT 1.5.0 |
+| --------------------------- | ---------- | ------------- | --------- | --------- |
+| RSS, 10 s after ready       | 65.7 MB    | **65.4 MB**   | 104.1 MB  | 96.1 MB   |
+| RSS after the reply         | 68.8 MB    | **68.8 MB**   | 111.3 MB  | 101.8 MB  |
+| phys_footprint after reply  | 29.1 MB    | **29.1 MB**   | 59.5 MB   | 58.2 MB   |
+| Start until the API answers | 316 ms     | 327 ms        | 441 ms    | 443 ms    |
+
+Other work was running on the Mac, so the start times are rough (AOT 1.5.0:
+198–630 ms). RSS varied by less than 1 MB between runs 2–5 of each build,
+except JIT 1.4.5, where one run under heavy load read 70 and 51 MB.
+
+Not measured on 1.5.0: total memory of the app with its window, and time to the
+first window and to the composer. The Mac's screen was locked, and the harness
+did not find the composer. The numbers in the next section are from December 11
+and the older Bun versions. The parity table was not repeated either.
+
+## Measurements (December 11, 2026, before Bun 1.5.0)
 
 Same method and harness as PR #9 (`native/bench/measure.py`, now with
 `--app label=path` to compare several native builds in one interleaved run):
@@ -258,7 +299,8 @@ Screenshots (AOT app; no home-folder paths or Mac name in them):
 - Dictation, downloads, drag and drop, window drag, `expand-window`: as in PR #9, not verified.
 - The full `npm test` suite and the Electron e2e suite were not run; the
   Electron app itself was not started.
-- AOT relies on an experimental compiler from a Bun canary. The docs warn
+- The full-app benchmark and the parity checks on Bun 1.5.0.
+- AOT relies on a compiler that Bun still calls experimental. The docs warn
   that a compiler bug can read wrong memory; `--aot-harden` was not tried.
 - Developer ID signing, notarization: unchanged from PR #9 (ad hoc only). JIT
   under a hardened runtime would need the JIT entitlements Bun documents; AOT
