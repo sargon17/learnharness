@@ -25,10 +25,9 @@
  *                                 pdfjs's standard fonts. No code, no node_modules.
  *
  * AOT (default): `bun compile`, Bun's experimental ahead-of-time compiler. It
- * exists only in canary builds, so the build pins one canary from npm (immutable
- * version, SHA-256 below). It won the measurements in MISSION.md: less memory
- * and a faster first window than JIT, for a 29 MB larger app.
- * JIT (--jit): `bun build --compile` with the pinned stable release.
+ * won the measurements in MISSION.md: less memory and a faster first window
+ * than JIT, for a larger app.
+ * JIT (--jit): `bun build --compile`. Both use the pinned stable release.
  *
  * Needs: Xcode command line tools (clang, codesign), network access the first
  * time (Bun is cached in .cache/native-bun and checked by SHA-256).
@@ -51,25 +50,11 @@ if (unknown.length) {
 }
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-/** The pinned Bun per mode. AOT: an npm canary of @oven/bun-darwin-aarch64
- *  (`bun --revision` 1.5.0-canary.1+11f320e47); JIT: the stable GitHub release. */
-const BUNS = {
-	aot: {
-		version: "1.4.5-canary.20261211.1",
-		url: "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.4.5-canary.20261211.1.tgz",
-		sha256: "3f3955e82c4f57870e2710daba4bc880879411c24375b73a4cfb08a1ec42fd9b",
-		archive: "bun-darwin-aarch64-1.4.5-canary.20261211.1.tgz",
-		unpack: (file, dir) => run("tar", ["-xzf", file, "-C", dir]),
-		binary: path.join("package", "bin", "bun"),
-	},
-	jit: {
-		version: "1.4.5",
-		url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip",
-		sha256: "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
-		archive: "bun-darwin-aarch64-1.4.5.zip",
-		unpack: (file, dir) => run("unzip", ["-qo", file, "-d", dir]),
-		binary: path.join("bun-darwin-aarch64", "bun"),
-	},
+/** The pinned Bun: a stable GitHub release, checked by SHA-256. */
+const BUN = {
+	version: "1.5.0",
+	url: "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip",
+	sha256: "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67",
 };
 
 /** Entry points of the executable. The workers must be entries of their own:
@@ -110,32 +95,31 @@ if (!args.has("--skip-web")) {
 	process.exit(1);
 }
 
-// 2) Bun: the pinned build for the mode (cached, verified), or the one --bun names.
+// 2) Bun: the pinned release (cached, verified), or the one --bun names.
 let bun = bunOverride ? path.resolve(bunOverride) : null;
 if (!bun) {
-	const pin = BUNS[aot ? "aot" : "jit"];
-	const dir = path.join(root, ".cache", "native-bun", pin.version);
-	const archive = path.join(dir, pin.archive);
+	const dir = path.join(root, ".cache", "native-bun", BUN.version);
+	const archive = path.join(dir, "bun-darwin-aarch64.zip");
 	fs.mkdirSync(dir, { recursive: true });
 	if (!fs.existsSync(archive)) {
-		step(`downloading Bun ${pin.version}`);
-		const response = await fetch(pin.url);
+		step(`downloading Bun ${BUN.version}`);
+		const response = await fetch(BUN.url);
 		if (!response.ok) throw new Error(`Bun download failed: HTTP ${response.status}`);
 		fs.writeFileSync(`${archive}.part`, Buffer.from(await response.arrayBuffer()));
 		fs.renameSync(`${archive}.part`, archive);
 	}
 	const digest = createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
-	if (digest !== pin.sha256) {
+	if (digest !== BUN.sha256) {
 		fs.rmSync(archive);
 		throw new Error(`Bun archive SHA-256 mismatch (${digest}); removed it, run again`);
 	}
-	bun = path.join(dir, pin.binary);
-	if (!fs.existsSync(bun)) pin.unpack(archive, dir);
+	bun = path.join(dir, "bun-darwin-aarch64", "bun");
+	if (!fs.existsSync(bun)) run("unzip", ["-qo", archive, "-d", dir]);
 }
 const bunVersion = execFileSync(bun, ["--revision"], { encoding: "utf8" }).trim();
 if (aot && !execFileSync(bun, ["build", "--help"], { encoding: "utf8" }).includes("--aot")) {
 	console.error(
-		`[native:mac] AOT needs a Bun with \`bun compile\` (a canary build); ${bun} is ${bunVersion}. Pass one with --bun=PATH, or build with --jit.`,
+		`[native:mac] AOT needs a Bun with \`bun compile\` (1.5.0 or later); ${bun} is ${bunVersion}. Pass one with --bun=PATH, or build with --jit.`,
 	);
 	process.exit(1);
 }
