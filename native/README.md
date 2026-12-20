@@ -12,7 +12,7 @@ open dist-native/LearnHarness.app
 
 `npm run native:mac -- --skip-web` reuses an existing `dist-server/standalone`.
 Requirements: Apple Silicon, macOS 14 or later, Xcode command line tools
-(`clang`, `strip`, `codesign`). The first build downloads Bun (pinned versions
+(`clang`, `strip`, `codesign`). The first build downloads Bun (pinned version
 and SHA-256 in `scripts/build-native-macos.mjs`) into `.cache/native-bun/`.
 
 The server runs on **Bun**, not Node: `bun build --compile` puts the host, the
@@ -20,8 +20,8 @@ server, the image workers and every npm dependency (N-API addons and Photon's
 WASM too) into one executable, `Contents/MacOS/lh-server`. The app has no Node
 binary and no `node_modules`. The Electron build (Windows, Linux) still runs
 the same server on Node. The default build compiles ahead of time with
-`bun compile` (experimental, so the build pins one Bun canary from npm);
-`npm run native:mac -- --jit` uses `bun build --compile` on stable Bun.
+`bun compile`, which Bun 1.5.0 still labels experimental;
+`npm run native:mac -- --jit` uses `bun build --compile` on the same Bun.
 MISSION.md compares both.
 
 ## Why not `scriptc` and libnode

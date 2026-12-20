@@ -13,8 +13,13 @@ Every --app is driven as a native app; its label names it in the results.
 
 Each run copies <home-template> (a fake home with a configured data folder) to
 a fresh directory and starts the app with CFFIXED_USER_HOME pointing at it,
-so the run never reads or writes the real user's data. (WebKit's own website
-data for com.learnharness.native is cleared before each native run.)
+so the run never reads or writes the real user's data. WebKit ignores that
+home: it keeps website data under ~/Library by bundle id, and every native run
+clears it to start cold. So a native app under test must have a bundle id of its
+own, or the installed app would lose its data (the script refuses the real id):
+
+    plutil -replace CFBundleIdentifier -string com.learnharness.bench \
+        <app>/Contents/Info.plist && codesign --force --deep --sign - <app>
 
 Apps start through LaunchServices (open -n --env ...), as from the Dock.
 
@@ -33,7 +38,7 @@ WebKit XPC helpers whose responsible process is the app, found through
 responsibility_get_pid_responsible_for_pid (libSystem, private but stable).
 Needs agent-desktop with Accessibility permission. macOS only.
 """
-import argparse, ctypes, re, json, os, shutil, signal, statistics, subprocess, sys, tempfile, time
+import argparse, ctypes, plistlib, re, json, os, shutil, signal, statistics, subprocess, sys, tempfile, time
 
 _lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
 _resp = _lib.responsibility_get_pid_responsible_for_pid
@@ -195,6 +200,11 @@ def stop(pid, exe):
     time.sleep(3)
 
 
+def bundle_id(app):
+    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as fh:
+        return plistlib.load(fh)["CFBundleIdentifier"]
+
+
 def run_once(label, app, template, launch_only=False):
     kind = "electron" if label == "electron" else "native"
     home = tempfile.mkdtemp(prefix=f"lh-bench-{kind}-")
@@ -204,8 +214,8 @@ def run_once(label, app, template, launch_only=False):
         # WebKit's helpers keep website data under the REAL home (they ignore
         # CFFIXED_USER_HOME). Clear the test app's own copy: every run starts cold.
         lib = os.path.expanduser("~/Library")
-        for d in ("WebKit/com.learnharness.native", "Caches/com.learnharness.native", "HTTPStorages/com.learnharness.native"):
-            shutil.rmtree(os.path.join(lib, d), ignore_errors=True)
+        for d in ("WebKit", "Caches", "HTTPStorages"):
+            shutil.rmtree(os.path.join(lib, d, bundle_id(app)), ignore_errors=True)
     app = os.path.abspath(app)
     exe = os.path.join(app, "Contents", "MacOS", "LearnHarness")
     # LaunchServices launch (as from the Dock): the app is its own responsible
@@ -269,6 +279,9 @@ def main():
     apps += [tuple(spec.split("=", 1)) for spec in a.app]
     if not apps:
         p.error("give --electron/--native or --app label=path")
+    for label, app in apps:
+        if label != "electron" and bundle_id(app) == "com.learnharness.native":
+            p.error(f"{app} has the installed app's bundle id; give it its own first (see the docstring)")
     result = {"bundle_mb": {k: du_mb(v) for k, v in apps}, "runs": {k: [] for k, _ in apps}}
     for kind, app in apps:
         print(f"[bench] {kind}: warm-up run (discarded)", file=sys.stderr)
