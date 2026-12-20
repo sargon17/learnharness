@@ -119,6 +119,10 @@ async function serve(options: { ranges?: boolean; damage?: string; slow?: boolea
 test("the voice files are listed with size and checksum", () => {
 	assert.equal(VOICE_FILES.length, 7);
 	assert.equal(VOICE_FILES.at(-1)!.bytes, 205171744);
+	// The main voice model is the 8-bit copy, saved under the name the engine opens.
+	assert.equal(VOICE_FILES[0]!.name, "flow_lm_main.onnx");
+	assert.match(VOICE_FILES[0]!.url(), /\/flow_lm_main_8bit\.onnx$/);
+	assert.equal(VOICE_FILES[0]!.bytes, 85221975);
 	assert.match(
 		VOICE_FILES.at(-1)!.url(),
 		/huggingface\.co\/yashsingh1\/mms-forced-aligner-gguf\/resolve\/27a009eb567352da0f88adc3e4c02184dd8fe9fe\//,
@@ -178,6 +182,24 @@ test("a part that is already there is resumed with a range; a server without ran
 	await again.settled();
 	assert.equal(again.ready(), true);
 	plain.close();
+});
+
+test("a part left from an older version of a file is fetched again from the start, not refused", async () => {
+	const server = await serve({ ranges: true });
+	for (const [name, stale] of [
+		["dl9", Buffer.alloc(100_000, 7)],
+		["dl10", Buffer.alloc(400_000, 7)],
+	] as const) {
+		const target = path.join(dir, name);
+		fs.mkdirSync(target, { recursive: true });
+		fs.writeFileSync(path.join(target, "one.bin.part"), stale);
+		const files = createVoiceFiles({ dir: target, files: server.files, available: () => true });
+		files.download();
+		await files.settled();
+		assert.equal(files.status().status, "ready", name);
+		assert.deepEqual(fs.readFileSync(path.join(target, "one.bin")), blobs.get("one.bin"));
+	}
+	server.close();
 });
 
 test("a part that had all its bytes is finished without asking again; a file that can't be written is a failure, not a crash", async () => {

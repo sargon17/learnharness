@@ -21,9 +21,15 @@ export interface VoiceFile {
 	bytes: number;
 	sha256: string;
 }
-const own = (name: string, bytes: number, sha256: string): VoiceFile => ({ name, url: () => VOICE_BASE_URL() + name, bytes, sha256 });
+const own = (name: string, bytes: number, sha256: string, remote = name): VoiceFile => ({
+	name,
+	url: () => VOICE_BASE_URL() + remote,
+	bytes,
+	sha256,
+});
 export const VOICE_FILES: VoiceFile[] = [
-	own("flow_lm_main.onnx", 302367024, "c254cd1908636d25ab66045ddb7193daa1fb4cf254a402b6d3169973bca148fc"),
+	// Pocket Reader's phone copy: weights in 8-bit blocks of 32, 85 MB instead of 302 MB, as accurate as FP32 there.
+	own("flow_lm_main.onnx", 85221975, "2b9ca367d8b3be5003c82e3dabeec2b7c26d42c58bdf80f3176a47cab740a03f", "flow_lm_main_8bit.onnx"),
 	own("flow_lm_flow_int8.onnx", 9937248, "64dd8fd784f5f2975c778f738ac6672732403a5474c148969b3b0af78793b271"),
 	own("mimi_decoder_int8.onnx", 22638279, "0dc86be7425d4c63922ecaf3b33eee8921a0f3a42b91f8d98119183758a2dced"),
 	own("text_conditioner.onnx", 16388310, "102c80a66b6839928f43bf690e8cc29ac6fce6c40fa360a9cf5d8287bfa704f2"),
@@ -76,10 +82,11 @@ export function createVoiceFiles(options: VoiceFilesOptions) {
 	const complete = (f: VoiceFile) => sizeOf(path.join(dir, f.name)) === f.bytes;
 	const allThere = () => files.every(complete);
 
-	async function fetchOne(f: VoiceFile, signal: AbortSignal) {
+	async function fetchOne(f: VoiceFile, signal: AbortSignal): Promise<void> {
 		const final = path.join(dir, f.name);
 		const part = final + ".part";
 		let have = sizeOf(part);
+		const resumed = have > 0;
 		if (have < f.bytes) {
 			const response = await (options.fetch ?? fetch)(f.url(), { signal, headers: have ? { Range: `bytes=${have}-` } : {} });
 			// A server without ranges sends the whole file: start over.
@@ -100,6 +107,8 @@ export function createVoiceFiles(options: VoiceFilesOptions) {
 		}
 		if (sizeOf(part) !== f.bytes || (await sha256Of(part)) !== f.sha256) {
 			fs.rmSync(part, { force: true });
+			// A part left from an older version of the file can't be resumed: fetch it once from the start.
+			if (resumed) return fetchOne(f, signal);
 			throw new Error(`${f.name} is damaged and was refused. Try again.`);
 		}
 		fs.renameSync(part, final);
