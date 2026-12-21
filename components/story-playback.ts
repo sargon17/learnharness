@@ -1,6 +1,37 @@
 import { useEffect, useReducer, useRef, useState, type RefObject } from "react";
 import { createStage, storyPaletteVars, type RGB, type StoryPalette, type StoryStage } from "@/lib/story-stage";
+import { colorStoryCode } from "@/lib/story-syntax";
 import type { StoryFeed } from "@/lib/story-feed";
+
+// A transparent PNG supplies only the silhouette. The label's current color
+// follows narration and theme changes without fetching or recoloring the asset.
+let logoId = 0;
+function loadLogos(root: Element) {
+	const ns = "http://www.w3.org/2000/svg";
+	for (const slot of root.querySelectorAll("[data-story-logo]")) {
+		const name = slot.getAttribute("data-story-logo")!;
+		slot.removeAttribute("data-story-logo");
+		const mask = document.createElementNS(ns, "mask");
+		mask.id = "story-logo-" + logoId++;
+		mask.style.maskType = "alpha";
+		const image = document.createElementNS(ns, "image");
+		image.setAttribute("width", "24");
+		image.setAttribute("height", "24");
+		image.onload = () => {
+			const ink = document.createElementNS(ns, "rect");
+			ink.setAttribute("width", "24");
+			ink.setAttribute("height", "24");
+			ink.setAttribute("fill", "currentColor");
+			ink.setAttribute("stroke", "none");
+			ink.setAttribute("mask", "url(#" + mask.id + ")");
+			slot.firstElementChild?.replaceWith(ink);
+		};
+		image.onerror = () => mask.remove();
+		mask.append(image);
+		slot.append(mask);
+		image.setAttribute("href", "/api/story-logo?style=mono&name=" + encodeURIComponent(name));
+	}
+}
 
 export const SPEEDS = [1, 1.25, 1.5, 2];
 
@@ -78,6 +109,7 @@ export function useStoryPlayback(
 	const [status, setStatus] = useState<PlayStatus>("waiting");
 	const [speed, setSpeedState] = useState(1);
 	const [scene, setScene] = useState(0);
+	const [description, setDescription] = useState<string>();
 	const [refused, setRefused] = useState(false);
 	const [caption, setCaption] = useState<{ key: string; line: { text: string; state: string }[] }>();
 	const think = useRef<HTMLElement | null>(null);
@@ -111,7 +143,18 @@ export function useStoryPlayback(
 			if (!found) cache.set(name, (found = cam.querySelector(`[id="${name}"]`)));
 			return found as SVGElement | null;
 		};
-		const stage = createStage({ insert: (into, html) => (into === "cam" ? cam : el(into))?.insertAdjacentHTML("beforeend", html), el });
+		const stage = createStage({
+			highlight(name, language) {
+				const root = el(name);
+				if (root) colorStoryCode(root, language);
+			},
+			insert(into, html) {
+				const root = into === "cam" ? cam : el(into);
+				root?.insertAdjacentHTML("beforeend", html);
+				if (root && html.includes("data-story-logo=")) loadLogos(root);
+			},
+			el,
+		});
 		const audio = new Audio();
 		audio.preload = "auto";
 		Object.assign(me, {
@@ -220,6 +263,7 @@ export function useStoryPlayback(
 			bump();
 		};
 
+		let described: string | undefined;
 		let last = performance.now(),
 			frame = 0;
 		const tick = (ts: number) => {
@@ -237,6 +281,8 @@ export function useStoryPlayback(
 				me.dirty = false;
 				const t = (stage.scenes[me.now]?.start ?? 0) + Math.min(me.local, me.lengths[me.now] ?? 0);
 				stage.render(t, palette.current, reduced.matches);
+				const visible = stage.description(t);
+				if (visible !== described) setDescription((described = visible));
 				const c = stage.caption(t);
 				const key = c ? `${c.index}:${c.states.join(",")}` : "";
 				if (key !== me.shown) {
@@ -268,5 +314,5 @@ export function useStoryPlayback(
 		live.current.take?.();
 	}, [feed]);
 
-	return { status, speed, scene, count: feed.scenes.length, caption, refused, vars, think, segments, api };
+	return { status, speed, scene, count: feed.scenes.length, caption, description, refused, vars, think, segments, api };
 }

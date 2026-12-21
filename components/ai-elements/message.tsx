@@ -3,7 +3,7 @@
 import { transcriptMath } from "@/components/transcript-math";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
+import { code } from "@/lib/prism";
 
 import type { ComponentProps, HTMLAttributes } from "react";
 import type { LhViewMessage } from "@/src/core";
@@ -47,10 +47,6 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
-// Type-only version skew: @streamdown/code bundles shiki@3 types while
-// streamdown@2.5 expects shiki@4 types. Both work at runtime (each ships its
-// own highlighter); the cast papers over the .d.ts mismatch.
-//
 // Standard dollar authoring (owner, 2026-10-12): $...$ inline, $$ fenced
 // on separate lines for display. transformMathDelimiters stays as the
 // compatibility reader for old \(...\)/\[...\] content; its two-dollar
@@ -73,7 +69,7 @@ export const streamdownPlugins = {
 	},
 	code,
 	math: transcriptMath,
-} as unknown as PluginConfig;
+} satisfies PluginConfig;
 
 // Remend's incomplete-HTML heuristic mistakes `<b` in `$a<b$` for a
 // partial tag and deletes the remaining source before math can tokenize.

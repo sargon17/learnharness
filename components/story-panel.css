@@ -163,3 +163,22 @@
 		animation: none;
 	}
 }
+
+.story-stage .trace-line rect {
+	fill: transparent;
+}
+.story-stage .trace-line text:first-of-type {
+	fill: var(--muted-foreground);
+}
+.story-stage .trace-line[data-active="true"] rect {
+	fill: var(--story-accent);
+}
+.story-stage .trace-line[data-active="true"] text {
+	fill: var(--lh-story-on-accent);
+	font-weight: 650;
+}
+
+/* The stage owns contrast while a line is active, failing, or dimmed. */
+.story-stage :is([data-emphasis="true"], .trace-line[data-active="true"]) tspan {
+	fill: inherit !important;
+}

@@ -13,7 +13,7 @@
  *   tables scroll inside the column.
  * - Mermaid: the bare chart, part of the message — no label, no container,
  *   no zoom pill (zoom/pan lives in the session-scoped focus overlay now).
- * - Code: streamdown's CodeBlock skeleton keeps the shiki plumbing, but the
+ * - Code: streamdown's CodeBlock skeleton keeps the Prism token rendering, but the
  *   container melts (subtle bg tint, no border, no header — globals.css) and
  *   the buttons go.
  * - Display math: untouched visually, but gains the corner copy.
@@ -217,7 +217,7 @@ function MermaidInline({ chart }: { chart: string }) {
 /** The Streamdown `code` override: inline code passes through with the
  *  house inline classes; block fences split — mermaid renders as the bare
  *  chart above, everything else delegates to streamdown's exported
- *  CodeBlock (shiki highlighting + line numbers preserved) inside a
+ *  CodeBlock (Prism highlighting + line numbers preserved) inside a
  *  hover-copy wrapper, with NO children so its sticky button row never
  *  mounts. The container/look is CSS-melted in globals.css
  *  (data-streamdown="code-block"…). */
@@ -252,6 +252,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 		<div className="group/md relative" data-testid="md-code">
 			{!displayOnly && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" />}
 			<CodeBlock
+				key={language}
 				code={source}
 				language={language}
 				className={className}

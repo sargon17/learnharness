@@ -8,7 +8,7 @@ A story has one or more chapters. A chapter happens on one stage: one picture of
 
 {{story-format}}
 
-The stage must be able to do what the voice tells. A good stage is usually a flow with the state it changes under it, as a table, a count or bars: the viewer sees the cause above and its effect below. Keep the state true: when the voice says a value changed, change it.
+The stage must be able to do what the voice tells. A good stage is usually a flow with the state it changes under it, as a table, a count or bars: the viewer sees the cause above and its effect below. Keep the state true: when the voice says a value changed, change it. Use a plot when the viewer needs to see how one quantity changes with another, compare trends or see a threshold. Use bars for category totals.
 
 Write the plan immediately as {"plan":{"idea":"One sentence the viewer will remember."}}. Then open the first scene with a concrete example in motion. Give only the parts needed to understand that example.
 Cover the questions a curious engineer would ask, or say when nobody knows yet. For something new, the questions usually include: what is it, who made it, what do people use today and what is wrong with that, why now, how does it work, what does it cost, what do critics say, can I use it.
