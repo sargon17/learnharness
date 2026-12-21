@@ -38,7 +38,10 @@ const onListening = (info: { address: string; port: number }) => {
 	// their route modules in that idle time, not on the first request.
 	for (const entry of routes) if (entry.prewarm) entry.load().catch(() => {});
 };
-const appFetch = createApp({ spa }).fetch;
+// TRIAL: LH_HTTP_ENGINE=hyper under Bun serves the same table through Hyper (src/http/hyper-app.ts).
+const useHyper = !!bunServe && process.env.LH_HTTP_ENGINE === "hyper";
+const appFetch = useHyper ? (await import("./hyper-app.ts")).createApp({ spa }).fetch : createApp({ spa }).fetch;
+if (useHyper) console.log("[lh-server] HTTP engine: hyper (trial)");
 // Under Bun (the native macOS app) Hono runs on Bun.serve; @hono/node-server's
 // node:http bridge is for Node and Electron.
 const server = bunServe ? bunServe(appFetch, port, hostname, onListening) : serve({ fetch: appFetch, port, hostname }, onListening);

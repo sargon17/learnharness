@@ -15,7 +15,7 @@ export interface AppOptions {
 
 /** Next's behaviour for a method the route file does not export: HEAD runs
  * GET without a body, OPTIONS answers 204 with Allow, anything else is 405. */
-async function dispatch(entry: RouteEntry, request: Request): Promise<Response> {
+export async function dispatch(entry: RouteEntry, request: Request): Promise<Response> {
 	const handlers = await entry.load();
 	const method = request.method.toUpperCase();
 	const exported = METHODS.filter((m) => typeof handlers[m] === "function");

@@ -17,7 +17,7 @@ fs.writeFileSync(path.join(CLIENT, "assets", "index-abc123.js"), "console.log(1)
 fs.writeFileSync(path.join(CLIENT, "fonts", "x.ttf"), "font");
 fs.writeFileSync(path.join(path.dirname(CLIENT), "secret.txt"), "outside");
 
-const { createApp } = await import("../src/http/app.ts");
+const { createApp } = (process.env.LH_HTTP_ENGINE === "hyper" ? await import("../src/http/hyper-app.ts") : await import("../src/http/app.ts")) as typeof import("../src/http/app.ts");
 after(() => {
 	fs.rmSync(DATA, { recursive: true, force: true });
 	fs.rmSync(CLIENT, { recursive: true, force: true });

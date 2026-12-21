@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../src/http/app.ts";
+import { createApp as honoApp } from "../src/http/app.ts";
 import type { RouteEntry } from "../src/http/routes.ts";
+
+const createApp: typeof honoApp = process.env.LH_HTTP_ENGINE === "hyper" ? ((await import("../src/http/hyper-app.ts")).createApp as unknown as typeof honoApp) : honoApp;
 
 const secret = "a".repeat(64);
 const HEADER = "x-learnharness-desktop";

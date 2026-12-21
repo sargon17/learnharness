@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { createApp } from "../src/http/app.ts";
+import { createApp as honoApp } from "../src/http/app.ts";
 import { compareSpecificity, extractParams, toHonoPath } from "../src/http/params.ts";
 import { routes, type RouteEntry } from "../src/http/routes.ts";
+
+/** LH_HTTP_ENGINE=hyper (under Bun) runs these against the Hyper trial. */
+const createApp: typeof honoApp = process.env.LH_HTTP_ENGINE === "hyper" ? ((await import("../src/http/hyper-app.ts")).createApp as unknown as typeof honoApp) : honoApp;
 
 const root = path.resolve(import.meta.dirname, "..");
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
