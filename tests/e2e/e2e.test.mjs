@@ -637,3 +637,70 @@ test("browser: shared board retains the draft and split without replacing the le
 	assert.ok(await page.$('[data-testid="user-message"]'));
 	assert.deepEqual(problems, []);
 });
+
+test("browser: Lab keeps one practice statement and restores hidden thinking", async () => {
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.practice + ".json"), "utf8"));
+	const end = chat.messages.findIndex(m => m.toolName === "problem");
+	assert.ok(end > 0);
+	chat.id = "chat_lab_01234567";
+	chat.messages = chat.messages.slice(0, end + 1);
+	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
+	const toggle = "[data-testid=practice-dock] button[aria-expanded]";
+	const editor = "[data-testid=practice-thinking-field] [contenteditable=true]";
+	await visit("/chat/" + chat.id, toggle);
+	assert.equal(await page.$("[data-testid=dock-spacer]"), null);
+	assert.equal((await page.$$("[data-testid=problem-card]")).length, 1);
+	assert.equal(await page.$eval(toggle, el => el.ariaExpanded), "false");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(editor + ":focus");
+	await page.keyboard.type("The state is hidden.");
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("Enter");
+	await page.keyboard.up("Shift");
+	await page.keyboard.type("Responses provide evidence.");
+	await page.click(toggle);
+	await page.waitForSelector(editor, { hidden: true });
+	await page.click(toggle);
+	assert.match(await page.$eval(editor, el => el.innerText), /hidden\.\s+Responses/);
+	assert.deepEqual(problems, []);
+});
+
+test("browser: Lab opens simulations wide and preserves the resized split", async () => {
+	const model = {
+		id: "flight", title: "Projectile motion", goal: "How does the launch angle affect flight time at a fixed speed of 20 m/s?",
+		controls: [{ id: "angle", label: "Launch angle", unit: "°", min: 10, max: 80, step: 1, initial: 60 }],
+		columns: ["Distance (m)", "Height (m)"],
+		code: "const a=p.angle*Math.PI/180, v=20*Math.sin(a); return {rows:Array.from({length:61},(_,i)=>{const t=2*v/9.81*i/60;return [20*Math.cos(a)*t,t*(v-4.905*t)]})}",
+	};
+	const current = { model, values: [60], mode: "Practice", revision: "start", recent: [] };
+	const board = { open: true, simulating: true, width: 480, history: [], attempts: [], lab: { current, history: [], attempts: [] } };
+	await visit("/", '[data-session-id="' + CHATS.teach + '"]');
+	await page.evaluate((id, state) => localStorage.setItem("learnharness.board.v1." + id, JSON.stringify(state)), CHATS.teach, board);
+	await visit("/chat/" + CHATS.teach, ".sim-chart");
+	const separator = '[aria-label="Resize exercise board"]';
+	const action = label => page.evaluate(text => [...document.querySelectorAll(".exercise-board button")].find(el => el.textContent.trim() === text).click(), label);
+	const width = () => page.$eval(".exercise-board", el => el.offsetWidth);
+	assert.equal(await page.$(separator), null);
+	await action("Run experiment");
+	await page.waitForSelector(".sim-runs summary");
+	await action("Show lesson");
+	await page.waitForSelector(separator);
+	assert.equal(await width(), 480);
+	await page.focus(separator);
+	await page.keyboard.press("ArrowLeft");
+	const resized = await width();
+	assert.ok(resized > 480);
+	await action("Hide lesson");
+	await page.waitForSelector(separator, { hidden: true });
+	assert.ok(await width() > resized);
+	await action("Show lesson");
+	assert.equal(await width(), resized);
+	await page.click('[aria-label="Close board"]');
+	await page.waitForSelector(".exercise-board", { hidden: true });
+	await page.click('[aria-label="Toggle exercise board"]');
+	await page.waitForSelector(".sim-chart");
+	assert.equal(await page.$(separator), null);
+	await page.waitForSelector(".sim-runs summary");
+	await page.evaluate(id => localStorage.removeItem("learnharness.board.v1." + id), CHATS.teach);
+	assert.deepEqual(problems, []);
+});

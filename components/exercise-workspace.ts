@@ -210,7 +210,15 @@ export function useExerciseWorkspace(chatId: string, messages: readonly LhMessag
 		restore,
 	);
 	const [failed, setFailed] = useState(false);
-	const [full, setFull] = useState(false);
+	// Opening a simulation starts in Lab. A run, edit or request for help
+	// must not reset the learner's choice of split while it remains open.
+	const inLab = !!(state.open && state.simulating && !state.custom && (state.lab?.current || state.lab?.pending));
+	const [wasInLab, setWasInLab] = useState(inLab);
+	const [full, setFull] = useState(inLab);
+	if (wasInLab !== inLab) {
+		setWasInLab(inLab);
+		setFull(inLab);
+	}
 	const [selection, select] = useState<string>();
 	const act = (event: BoardEvent) => dispatch({ event, revision: crypto.randomUUID() });
 	useLayoutEffect(() => {

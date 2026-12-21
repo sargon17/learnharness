@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ViewReaderRef } from "./session-view-readers";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, PencilLine } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
@@ -14,18 +14,9 @@ import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
 import { QuestionResponse, responseInput } from "./question-response";
 
 /**
- * The practice dock (practice sessions, owner design 2026-10-04): an
- * ACTIVE problem replaces the chat composer — the persistent bottom blob
- * morphs into the problem. The agent's statement above; the learner's
- * half below — "Your thinking", a labeled field with ONE Send button
- * (owner round 2, 2026-10-05): Enter sends, Shift+Enter makes a newline.
- * There are no lanes — whether a submission claims an answer is apparent
- * from the thinking itself; the agent reads it. One problem may carry
- * many submissions; each starts a turn.
- *
- * Collapse (scroll-up → slim bar) is owned by the DockOverlay; this
- * component is content only, and the expanded form stays MOUNTED while
- * collapsed (hidden) so a half-written trace survives scrolling.
+ * Native practice uses the problem already in the transcript. Its thinking
+ * field stays mounted when hidden so the draft and dictation target survive.
+ * Docked variants keep their own statement and scroll-driven collapse.
  *
  * The commitment (modelSolution, decisionPoints, …) rides the tool call's
  * arguments and is NOT rendered here — only the statement is the
@@ -43,6 +34,8 @@ export interface PracticeDockProps {
 	/** Collapse state, owned by the DockOverlay. */
 	expanded: boolean;
 	onExpand: () => void;
+	/** Inline practice keeps the problem in the transcript. */
+	onCollapse?: () => void;
 	/** text — POST {type:"thinking"} (one lane; the register is read from the text). */
 	onSubmit: (text: string) => void;
 	onPrepareSubmission?: PrepareThinkingSubmission;
@@ -65,9 +58,17 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onCollapse, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLElement>(null);
+	const editor = useRef<HTMLDivElement>(null);
+	const lab = !!onCollapse;
+	useLayoutEffect(() => {
+		if (lab && expanded) {
+			editor.current?.focus({ preventScroll: true });
+			rootRef.current?.scrollIntoView({ block: "nearest" });
+		}
+	}, [lab, expanded]);
 	const [nativeThinking, setNativeThinking] = useState("");
 	const custom = useRef(customInput); custom.current = customInput;
 	const thinking = customInput ? customInput.thinking : nativeThinking;
@@ -119,7 +120,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	 * means the field is often never focused — the window-level Enter
 	 * (typing surfaces and buttons excluded) submits the trace. Mounted
 	 * while the dock is — collapsed bar included (the trace survives). */
-	useEnterSubmits(submit, rootRef);
+	useEnterSubmits(lab && !expanded ? onExpand : submit, rootRef);
 
 	/* ── the collapsed bar ── */
 	const bar = (
@@ -135,29 +136,36 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				<span className="min-w-0 flex-1 truncate">{input.statement}</span>
 			</button>
 		);
-	if (!expanded && !customInput) return bar;
+	if (!expanded && !customInput && !lab) return bar;
 
 	/* ── the expanded form ── */
 	return (
-		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId}>
-			{!expanded && bar}
+		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId}
+			className={lab ? "rounded-2xl border bg-card" : undefined}>
+			{lab ? (
+				<button type="button" aria-label="Your thinking" aria-expanded={expanded} onClick={expanded ? onCollapse : onExpand}
+					className="flex w-full items-center gap-2 rounded-2xl px-4 py-3.5 text-sm hover:bg-accent/50">
+					<PencilLine className="size-4 text-muted-foreground" />
+					<span className="shrink-0 font-medium">Your thinking</span>
+					{!expanded && <span className="truncate text-muted-foreground">{thinking}</span>}
+					<span className="ml-auto text-xs text-muted-foreground">{expanded ? "Hide" : "Show"}</span>
+					<ChevronRightIcon className={expanded ? "size-4 -rotate-90" : "size-4 rotate-90"} />
+				</button>
+			) : !expanded && bar}
 			<div hidden={!expanded}>
-			{/* The agent's half: the 'Problem' eyebrow (mirroring the quiz
-			    cards' label row — owner round, 2026-10-05) + the statement,
-			    markdown + LaTeX rendered, capped by the measured column
-			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 text-xs font-medium text-muted-foreground">Problem</div>
-				<div className="lh-prose text-[15px]">
-					<ToolContentResponse>{input.statement}</ToolContentResponse>
-				</div>
-			</div>
-
-			{customInput?.editor}
+				{!lab && (
+					<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
+						<div className="mb-1 text-xs font-medium text-muted-foreground">Problem</div>
+						<div className="lh-prose text-[15px]">
+							<ToolContentResponse>{input.statement}</ToolContentResponse>
+						</div>
+					</div>
+				)}
+				{customInput?.editor}
 
 			{/* The learner's half: Enter SENDS (owner round 2, 2026-10-05);
 			    Shift+Enter makes a newline — less to decide about. */}
-			<QuestionResponse testId="practice-thinking-field" label="Your thinking" compacting={compactionRunning}
+			<QuestionResponse testId="practice-thinking-field" label={lab ? undefined : "Your thinking"} compacting={compactionRunning}
 				actions={
 					<Button
 						type="button"
@@ -171,6 +179,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				}
 			>
 				<PathInput
+					ref={editor}
 					value={thinking}
 					onValueChange={(value) => {
 						thinkingRef.current = value; editRevision.current++;

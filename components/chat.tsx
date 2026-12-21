@@ -1600,12 +1600,16 @@ export function Chat({
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
-	// Built-in teaching questions travel with the lesson. All other inputs
-	// stay outside the transcript so the composer and practice docks stay put.
+	// Native questions and practice responses travel with the transcript.
+	// Plugin inputs and the regular composer keep the overlay.
 	const reader = kind !== "practice" && !!pending && !pendingPlugin && !unreadablePlugin && !activeProblem;
+	const lab = kind === "practice" && !!activeProblem && !activeProblem.pluginProblem && !pending && !pendingPlugin && !unreadablePlugin;
+	const inlineInput = reader || lab;
 	const sessionInput = (
 		<DockOverlay
-			inline={reader}
+			inline={inlineInput}
+			key={lab ? activeProblem.toolCallId : undefined}
+			dictating={dictation.active}
 			viewReader={inputViewReader}
 			viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
 			pending={pending}
@@ -1825,7 +1829,7 @@ export function Chat({
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0">
-						<div data-session-find-root="" data-session-messages="" className={cn(COLUMN, "flex flex-col gap-12 pt-4", !reader && "flex-1")}>
+						<div data-session-find-root="" data-session-messages="" className={cn(COLUMN, "flex flex-col gap-12 pt-4", !inlineInput && "flex-1")}>
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
@@ -2086,9 +2090,9 @@ export function Chat({
 							)}
 						</div>
 
-						{reader ? sessionInput : <div aria-hidden data-testid="dock-spacer" style={{ height: dockReserve }} />}
+						{inlineInput ? sessionInput : <div aria-hidden data-testid="dock-spacer" style={{ height: dockReserve }} />}
 					</ConversationContent>
-					{reader ? <ConversationScrollButton /> : sessionInput}
+					{inlineInput ? <ConversationScrollButton /> : sessionInput}
 				</Conversation>
 				{sideThread.state?.mode === "panel" && (
 					<SideThreadPanel>
@@ -2319,6 +2323,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 /** Host-only composition/test seam; never part of the plugin SDK. */
 export function DockOverlay({
 	inline = false,
+	dictating = false,
 	viewReader, viewTargets, unavailableOccurrence,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
@@ -2350,6 +2355,7 @@ export function DockOverlay({
 	queuedSteers,
 }: {
 	inline?: boolean;
+	dictating?: boolean;
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
 	unavailableOccurrence?: import("@/src/core").PluginSubmissionOccurrence;
@@ -2432,7 +2438,11 @@ export function DockOverlay({
 	atBottomRef.current = isAtBottom;
 	// Teach-phase mount (session reload with a pending check): the dock starts
 	// as the collapsed invitation too — the check must not pop open on reload.
-	const [expanded, setExpanded] = useState(!requiresReveal);
+	const lab = inline && !!practice;
+	const [expanded, setExpanded] = useState(!requiresReveal && !lab);
+	useLayoutEffect(() => {
+		if (lab && dictating) setExpanded(true);
+	}, [lab, dictating]);
 	// Reveal state (W5): false until the learner clicks the invitation. While
 	// false, the scroll machine must NOT auto-expand at the bottom — the
 	// learner reads the teaching first and opens the check when ready. Once
@@ -2848,7 +2858,7 @@ export function DockOverlay({
 		<div className={inline ? "mt-6" : "pointer-events-none absolute inset-x-0 bottom-0"} style={inline ? undefined : { right: sbInset }}>
 			{!inline && <div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />}
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={inline ? undefined : dockRef} data-reader-question={inline || undefined} data-dock-width={adaptedW ?? undefined} className={inline ? COLUMN : DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+				<div ref={inline ? undefined : dockRef} data-reader-question={(inline && !lab) || undefined} data-dock-width={adaptedW ?? undefined} className={inline ? COLUMN : DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
@@ -2923,13 +2933,14 @@ export function DockOverlay({
 								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
 							) : practice ? (
 								<PracticeDock
+									onCollapse={lab ? () => setExpanded(false) : undefined}
 									viewReader={practiceViewReader}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
 									expanded={expanded}
 									onExpand={() => {
 										setExpanded(true);
-										void suppressFoldDuringReveal();
+										if (!lab) void suppressFoldDuringReveal();
 									}}
 									onSubmit={onSubmitThinking}
 									onPrepareSubmission={onPrepareThinking}
