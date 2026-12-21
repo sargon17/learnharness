@@ -224,8 +224,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			paint(`${name}.edge`, "edge", target, name.split(".")[0]!, frame(w, h));
 		const line = (d: string, width = 6) =>
 			`<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-		const icon = (name: string, x: number, y: number, size: number) =>
-			`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 24).toFixed(3)})" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</g>`;
+		const icon = (label: unknown, name: string, x: number, y: number, size: number) =>
+			`<g data-story-logo="${esc(label)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 24).toFixed(3)})"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</g></g>`;
 		const all = (target: string, value: unknown) => [
 			String(value),
 			...acts.filter((a) => a.act === "change" && a.to === target).map((a) => a.value),
@@ -245,10 +245,11 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			room = 1e4,
 			name = target,
 			first = text(x, y, s, size, more),
+			badge?: (value: unknown) => string,
 		) => {
-			wordsOf[name] = { n: 0, x, y, size, more, room, em: /class="m"/.test(more) ? MONO : BOLD };
+			wordsOf[name] = { n: 0, x, y, size, more, room, badge, em: /class="m"/.test(more) ? MONO : BOLD };
 			base[id(name + "~0")] = { x: 0, y: 0, o: 1 };
-			return paint(name + "~", role, target, part, `<g id="${id(name + "~0")}">${first}</g>`, extra);
+			return paint(name + "~", role, target, part, `<g id="${id(name + "~0")}">${badge?.(s) ?? ""}${first}</g>`, extra);
 		};
 		// A dot that runs along a line and arrives when the thing at its end is explained.
 		const runner = (name: string, points: number[][], part: string, target: string | null) => {
@@ -509,7 +510,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 										"on",
 										to,
 										p,
-										(icons[sign] ? icon(sign, 28, head / 2 - sign2 / 2, sign2) : "") +
+										(icons[sign] ? icon(title, sign, 28, head / 2 - sign2 / 2, sign2) : "") +
 											text(from, head / 2 + size2 * 0.35, title, size2, bold),
 									) +
 									points
@@ -808,34 +809,30 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 									run = letters(n) * size * SANS;
 								// One node in a row: icon and name side by side. Several: icon above the name.
 								const from = (w - run - s - 26) / 2;
+								const badge = sign
+									? (value: unknown) => icon(value, n.icon, alone ? from : w / 2 - s / 2, alone ? h / 2 - s / 2 : 26 * k1, s)
+									: undefined;
+								const beside = alone && sign;
 								return group(
 									to,
 									x,
 									y,
 									paint(`${to}.card`, "card", to, p, box(0, 0, w, h, 20)) +
-										(sign
-											? paint(
-													`${to}.icon`,
-													"on",
-													to,
-													p,
-													alone ? icon(n.icon, from, h / 2 - s / 2, s) : icon(n.icon, w / 2 - s / 2, 26 * k1, s),
-												)
-											: "") +
-										(alone && sign
-											? word(to, p, from + s + 26, h / 2 + size * 0.35, n.text, size, 'font-weight="550"', {}, "on", w - from - s - 26 - 18)
-											: word(
-													to,
-													p,
-													w / 2,
-													alone || !signs ? h / 2 + size * 0.35 : h - 34 * k1,
-													n.text,
-													size,
-													mid + ' font-weight="550"',
-													{},
-													"on",
-													w - 24,
-												)),
+										word(
+											to,
+											p,
+											beside ? from + s + 26 : w / 2,
+											alone || !signs ? h / 2 + size * 0.35 : h - 34 * k1,
+											n.text,
+											size,
+											(beside ? "" : mid + " ") + 'font-weight="550"',
+											{},
+											"on",
+											beside ? w - from - s - 26 - 18 : w - 24,
+											to,
+											undefined,
+											badge,
+										),
 									to,
 								);
 							})
@@ -947,10 +944,10 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 		};
 		const rewrite = (name: string, value: unknown, t: number) => {
 			if (!wordsOf[name]) return;
-			const { x, y, size, more, room, em } = wordsOf[name];
+			const { x, y, size, more, room, em, badge } = wordsOf[name];
 			version(
 				name,
-				`<text x="${x}" y="${y}" font-size="${fit(size, String(value).length, room, em).toFixed(1)}" ${more}>${esc(value)}</text>`,
+				`${badge?.(value) ?? ""}<text x="${x}" y="${y}" font-size="${fit(size, String(value).length, room, em).toFixed(1)}" ${more}>${esc(value)}</text>`,
 				t,
 			);
 		};

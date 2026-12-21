@@ -20,7 +20,7 @@ Every part needs an "id" (lowercase letters and digits, unique in the stage). Ke
 {"id","kind":"steps","items":[strings]} 2 to 5 items, each up to 36 characters. An order of events the story walks through, never a summary
 {"id","kind":"pair","left":{"title","icon","points":[strings]},"right":{"title","icon","points":[strings]}} 2 or 3 points a side, each up to 18 characters. Its points can't change, so it is rarely a good stage
 
-"icon" is one of: user, users, server, database, page, folder, table, lock, key, clock, cloud, web, phone, computer, chip, memory, message, queue, box, bin, shield, code, search, money, gear, stop, ok, warning. Give every flow node one.
+"icon" is one of: user, users, server, database, page, folder, table, lock, key, clock, cloud, web, phone, computer, chip, memory, message, queue, box, bin, shield, code, search, money, gear, stop, ok, warning. Give every flow node and pair side one. For a technology, use its exact name as the node text or side title so its logo can replace the icon.
 
 "moves": [mark, action, target, value]. The mark must be a mark in this scene's "say". Each mark is used at least once.
 ["m","send","f.client","f.server","GET /cart"] something travels along the arrow between two nodes and lights up where it arrives. The text is what travels, up to 12 characters, and may be left out. Two sends on one mark follow each other, and a change written after a send on the same mark waits until it has arrived

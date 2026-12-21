@@ -3,6 +3,36 @@ import { createStage, storyPaletteVars, type RGB, type StoryPalette, type StoryS
 import { colorStoryCode } from "@/lib/story-syntax";
 import type { StoryFeed } from "@/lib/story-feed";
 
+// A transparent PNG supplies only the silhouette. The label's current color
+// follows narration and theme changes without fetching or recoloring the asset.
+let logoId = 0;
+function loadLogos(root: Element) {
+	const ns = "http://www.w3.org/2000/svg";
+	for (const slot of root.querySelectorAll("[data-story-logo]")) {
+		const name = slot.getAttribute("data-story-logo")!;
+		slot.removeAttribute("data-story-logo");
+		const mask = document.createElementNS(ns, "mask");
+		mask.id = "story-logo-" + logoId++;
+		mask.style.maskType = "alpha";
+		const image = document.createElementNS(ns, "image");
+		image.setAttribute("width", "24");
+		image.setAttribute("height", "24");
+		image.onload = () => {
+			const ink = document.createElementNS(ns, "rect");
+			ink.setAttribute("width", "24");
+			ink.setAttribute("height", "24");
+			ink.setAttribute("fill", "currentColor");
+			ink.setAttribute("stroke", "none");
+			ink.setAttribute("mask", "url(#" + mask.id + ")");
+			slot.firstElementChild?.replaceWith(ink);
+		};
+		image.onerror = () => mask.remove();
+		mask.append(image);
+		slot.append(mask);
+		image.setAttribute("href", "/api/story-logo?style=mono&name=" + encodeURIComponent(name));
+	}
+}
+
 export const SPEEDS = [1, 1.25, 1.5, 2];
 
 /** The picture's colours, read from the app's theme. The accent is the story's own yellow, the same in both themes. */
@@ -118,7 +148,11 @@ export function useStoryPlayback(
 				const root = el(name);
 				if (root) colorStoryCode(root, language);
 			},
-			insert: (into, html) => (into === "cam" ? cam : el(into))?.insertAdjacentHTML("beforeend", html),
+			insert(into, html) {
+				const root = into === "cam" ? cam : el(into);
+				root?.insertAdjacentHTML("beforeend", html);
+				if (root && html.includes("data-story-logo=")) loadLogos(root);
+			},
 			el,
 		});
 		const audio = new Audio();
