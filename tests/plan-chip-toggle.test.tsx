@@ -6,7 +6,7 @@ import { Chat } from "../components/chat.tsx";
 import type { PlanTree } from "../src/core/contracts.ts";
 import type { LhMessage } from "../src/core/native-messages.ts";
 import { planBlocksFor } from "../src/core/plan-blocks.ts";
-import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
+import { mountChrome } from "./helpers/chrome.tsx";
 
 const TREE: PlanTree = {
 	nodes: [
@@ -64,10 +64,9 @@ test("the streamlined session header keeps the full plan accessible from the tra
 			disconnect() {}
 		},
 	});
-	let fixture: Awaited<ReturnType<typeof mountPluginChrome>> | undefined;
+	let fixture: Awaited<ReturnType<typeof mountChrome>> | undefined;
 	try {
-		fixture = await mountPluginChrome(
-			{ activate() {} },
+		fixture = await mountChrome(
 			<Chat chatId="one" title="Session plan" initialMessages={messages} />,
 			{
 				strictMode: true,

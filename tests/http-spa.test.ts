@@ -37,7 +37,7 @@ describe("SPA serving", () => {
 	});
 
 	it("answers every page route with index.html, never cached, theme injected", async () => {
-		for (const route of ["/", "/chat/new", "/chat/chat_1?prompt=hi", "/plugins/a/b", "/settings"]) {
+		for (const route of ["/", "/chat/new", "/chat/chat_1?prompt=hi", "/packages/a/b", "/settings"]) {
 			const res = await get(route);
 			assert.equal(res.status, 200, route);
 			assert.equal(res.headers.get("cache-control"), "no-cache");

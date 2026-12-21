@@ -3,7 +3,6 @@ import { Chat } from "@/components/chat";
 import { ExploreHome } from "@/components/explore-home";
 import { Home } from "@/components/home";
 import { NewSession } from "@/components/new-session";
-import { PluginViewScreen } from "@/components/plugin-view";
 import { loadChat, loadConfigured, loadHome } from "./data";
 import { RootLayout } from "./root";
 
@@ -103,13 +102,6 @@ const chatRoute = createRoute({
 	},
 });
 
-const pluginViewRoute = createRoute({
-	getParentRoute: () => rootRoute, path: "/plugins/$pluginId/$viewId",
-	component: function PluginPage() {
-		const { pluginId, viewId } = pluginViewRoute.useParams();
-		return <PluginViewScreen pluginId={pluginId} viewId={viewId} />;
-	},
-});
 
 /** The settings surface is a dialog over the app (modal-only, no page); the URL
  * stays routed but redirects, opened via the sidebar row or mod+,. */
@@ -118,7 +110,7 @@ const settingsRoute = createRoute({
 	beforeLoad: () => { throw redirect({ to: "/chat/new", replace: true }); },
 });
 
-const routeTree = rootRoute.addChildren([homeRoute, newChatRoute, chatRoute, pluginViewRoute, settingsRoute]);
+const routeTree = rootRoute.addChildren([homeRoute, newChatRoute, chatRoute, settingsRoute]);
 
 export const router = createRouter({
 	routeTree, parseSearch, stringifySearch,

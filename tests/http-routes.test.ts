@@ -20,7 +20,7 @@ const patternOf = (file: string) => "/" + path.relative(path.join(root, "app"), 
 test("route table mounts every app/api route file exactly once", () => {
 	const files = routeFiles(path.join(root, "app", "api")).map(patternOf).sort();
 	const table = routes.map((r) => r.pattern).sort();
-	assert.equal(files.length, 47);
+	assert.equal(files.length, 42);
 	assert.deepEqual(table, files, "a route.ts exists without a table entry (or the reverse)");
 	assert.equal(new Set(table).size, table.length);
 });
@@ -92,10 +92,10 @@ test("a static route lacking a method does not fall through to its dynamic sibli
 });
 
 test("params adapter: single, catch-all, decoding and rejection", () => {
-	assert.equal(toHonoPath("/api/plugins/[id]/assets/[...file]"), "/api/plugins/:id/assets/:file{.+}");
+	assert.equal(toHonoPath("/api/packages/[id]/assets/[...file]"), "/api/packages/:id/assets/:file{.+}");
 	assert.deepEqual(extractParams("/api/chats/[id]", "/api/chats/abc"), { id: "abc" });
 	assert.deepEqual(extractParams("/api/chats/[id]", "/api/chats/a%2Fb"), { id: "a/b" });
-	assert.deepEqual(extractParams("/api/plugins/[id]/assets/[...file]", "/api/plugins/p/assets/dist/a%20b.js"), { id: "p", file: ["dist", "a b.js"] });
+	assert.deepEqual(extractParams("/api/packages/[id]/assets/[...file]", "/api/packages/p/assets/dist/a%20b.js"), { id: "p", file: ["dist", "a b.js"] });
 	assert.deepEqual(extractParams("/api/graph", "/api/graph"), {});
 	assert.equal(extractParams("/api/chats/[id]", "/api/chats/"), undefined);
 	assert.equal(extractParams("/api/chats/[id]", "/api/chats/a/b"), undefined);

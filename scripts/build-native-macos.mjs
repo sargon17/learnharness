@@ -20,8 +20,7 @@
  *                                 addons and Photon's WASM included
  *   Contents/Resources/bridge.js  window.lh (native/macos/bridge.js)
  *   Contents/Resources/server/    the files the server reads at run time: the
- *                                 web client, prompts, core plugins, the plugin
- *                                 authoring kit, the plugin loader sidecar and
+ *                                 web client, prompts and
  *                                 pdfjs's standard fonts. No code, no node_modules.
  *
  * AOT (default): `bun compile`, Bun's experimental ahead-of-time compiler. It
@@ -78,7 +77,7 @@ const BUN_ENTRIES = ["native/bun/main.mjs", "native/bun/resize-worker.mjs", "nat
 
 /** What the server reads from disk at run time (relative to dist-server/standalone).
  *  The bundles, the image workers and node_modules are NOT copied: they are in the executable. */
-const SERVER_FILES = ["dist-client", "core-plugins", "plugin-authoring", "scripts/plugin-loader.cjs", "src/agent/system-prompt.md", "src/agent/prompts"];
+const SERVER_FILES = ["dist-client", "src/agent/system-prompt.md", "src/agent/prompts"];
 
 const out = path.join(root, "dist-native");
 const app = path.join(out, "LearnHarness.app");
@@ -181,8 +180,6 @@ fs.copyFileSync(path.join(root, "native", "macos", "bridge.js"), path.join(resou
 
 const executable = path.join(contents, "MacOS", "lh-server");
 const compileArgs = aot
-	// --aot-allow-code-from-disk: plugin backends (core-plugins/*/backend.cjs and
-	// the user's own plugins) and scripts/plugin-loader.cjs load from disk.
 	? ["compile", "--aot-allow-code-from-disk", ...(args.has("--trim") ? ["--trim"] : [])]
 	: ["build", "--compile", ...(args.has("--trim") ? ["--trim"] : [])];
 step(`compiling lh-server with Bun ${bunVersion} (${aot ? "AOT: bun compile" : "JIT: bun build --compile"})`);

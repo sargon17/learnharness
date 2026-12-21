@@ -3,7 +3,6 @@
 		"/",
 		"/chat/$id",
 		"/chat/new",
-		"/plugins/$pluginId/$viewId",
 		"/settings"
 	],
 	"apiRoutes": [
@@ -39,11 +38,6 @@
 		"/api/keys [GET]",
 		"/api/keys/[id] [PUT,DELETE]",
 		"/api/models [GET,POST]",
-		"/api/plugins [GET,POST]",
-		"/api/plugins/[id] [PUT]",
-		"/api/plugins/[id]/assets/[...file] [GET]",
-		"/api/plugins/[id]/call [POST]",
-		"/api/plugins/[id]/documents/markdown [GET,POST,PUT,PATCH,DELETE]",
 		"/api/search [GET]",
 		"/api/settings [GET]",
 		"/api/settings/[section] [PUT]",
@@ -58,18 +52,10 @@
 	"settingsSections": [
 		"agent",
 		"appearance",
-		"core-plugins",
 		"general",
 		"graph",
 		"keyboard",
-		"keys",
-		"plugins"
-	],
-	"corePlugins": [
-		"coding-questions",
-		"drawing-pad",
-		"flashcards",
-		"rich-code-blocks"
+		"keys"
 	],
 	"preloadApi": [
 		"cancel",

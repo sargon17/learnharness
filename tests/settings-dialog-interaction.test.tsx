@@ -136,8 +136,8 @@ it("return-to closes each intervening layer once, top down, then retargets the s
 });
 
 it("fresh Settings opens above an existing dialog and is not destroyed by unloading that dialog", async () => {
-	const f = fixture(); await f.mount(); await f.child("plugin-origin");
-	const origin = byTest("plugin-origin-draft");
+	const f = fixture(); await f.mount(); await f.child("parent-origin");
+	const origin = byTest("parent-origin-draft");
 	await f.open();
 	const frame = byTest("settings-dialog");
 	assert.equal(origin.isConnected, true);

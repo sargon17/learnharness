@@ -1,12 +1,10 @@
 /**
  * Live app notifications for turn, job, record and availability changes.
  * Consumers fetch authoritative state after a notification and refetch on
- * reconnect; notifications are not a durable replay log. The plugin-message
- * channel additionally carries plugin-scoped JSON data, with the same
- * live-only delivery limitation.
+ * reconnect; notifications are not a durable replay log.
  */
 
-/** The core event vocabulary plus the namespaced plugin extension channel. */
+/** The full event vocabulary — fixed from day one (slice plan, 2026-10-02). */
 export interface ServerEvents {
 	/** A native conversation turn began server-side, including sends, wake
 	 * turns and turns initiated from another window. */
@@ -33,13 +31,10 @@ export interface ServerEvents {
 	 * true, the server gates model interaction and the client disables related
 	 * composer/dock submission. This is live state, not a persisted marker. */
 	"compaction-changed": { chatId: string; running: boolean };
-	/** A side conversation changed. Notify-then-fetch: open views refetch
-	 *  GET /api/chats/:id/side-chats. Closing never deletes it. */
+	/** A side conversation changed: a question saved, an answer settled,
+	 *  or its main-context cutoff froze. Notify-then-fetch: open views
+	 *  refetch GET /api/chats/:id/side-chats. Closing never deletes it. */
 	"side-chats-changed": { chatId: string };
-	/** Plugin availability/lifecycle changed; refetch installed packages. */
-	"plugins-changed": Record<string, never>;
-	/** Live-only, plugin-scoped notifications. Reconnect requires snapshot resync. */
-	"plugin-message": { pluginId: string; topic: string; data?: unknown };
 }
 
 export type ServerEventType = keyof ServerEvents;
@@ -58,15 +53,12 @@ export const SERVER_EVENT_TYPES = [
 	"record-changed",
 	"compaction-changed",
 	"side-chats-changed",
-	"plugins-changed",
-	"plugin-message",
 ] as const satisfies readonly ServerEventType[];
 
-/** One notification: distribute over the vocabulary so narrowing `type`
- * actually narrows its payload (including plugin-scoped messages). */
+/** One notification: the type discriminates the payload. */
 export type ServerEvent<K extends ServerEventType = ServerEventType> = {
-	[T in K]: { type: T } & ServerEvents[T];
-}[K];
+	type: K;
+} & ServerEvents[K];
 
 export type ServerEventListener = (event: ServerEvent) => void;
 

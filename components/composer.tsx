@@ -6,7 +6,7 @@ import { PromptInputSubmit } from "@/components/ai-elements/prompt-input";
 import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
-import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { isInteractionScopeEligible } from "./interaction-scope";
 import { InputGroupAddon, InputGroupButton } from "@/components/ui/input-group";
 
 /** What one Enter press does, in precedence order: stop a busy stream,
@@ -138,7 +138,6 @@ export function Composer({
 	/** The signal's dispatcher (send({type:"next"})) — the chip and the
 	 *  empty-Enter share it. */
 	onNext?: () => void;
-	/** Neutral plugin composers opt out without changing core defaults. */
 	defaultDropTarget?: boolean;
 	fileInsertion?: boolean;
 	sendLabel?: string;

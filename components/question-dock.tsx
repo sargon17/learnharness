@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-readers";
+
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
-import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { isInteractionScopeEligible } from "./interaction-scope";
 import { QuestionResponse, responseInput } from "./question-response";
 import { PathInput, pathInputClassName } from "@/components/path-input";
 import { MalformedQuestion } from "@/components/malformed-question";
@@ -41,7 +41,6 @@ import {
 	type QuizToolInput,
 	type SelectMode,
 } from "@/src/core";
-import type { PrepareBuiltinSubmission } from "./plugin-submission-adapters";
 import { CONFIDENCE_COLORS, confidenceRailStyle } from "@/components/confidence-rail";
 import {
 	ANSWER_COLUMN_FRAME,
@@ -168,7 +167,6 @@ export function questionCardStandIn(doc: Document, c: QuestionCardContent): { qu
 
 export interface QuestionDockProps {
 	/** Private click-time view read: no draft save or dictation flush. */
-	viewReader?: ViewReaderRef<NativeQuestionViewState>;
 	toolName: "quiz" | "probe" | "ask_user_question" | "explain" | "recall";
 	toolCallId: string;
 	input: QuizToolInput | AskToolInput | ExplainToolInput;
@@ -183,9 +181,6 @@ export interface QuestionDockProps {
 	reveal?: boolean;
 	onExpand: () => void;
 	onSubmit: (output: QuestionAnswerData) => void;
-	onPrepareSubmission?: PrepareBuiltinSubmission;
-	hasPendingInput?: (question: QuestionData) => boolean;
-	preparing?: boolean;
 	/** Restore only this call's unconfirmed submission after recovery. */
 	initialDraft?: QuestionFormDraft;
 	onSaveDraft?: (draft: QuestionFormDraft) => void;
@@ -215,7 +210,6 @@ export interface QuestionDockProps {
 }
 
 export function QuestionDock({
-	viewReader,
 	toolName,
 	toolCallId,
 	input,
@@ -223,9 +217,6 @@ export function QuestionDock({
 	reveal = false,
 	onExpand,
 	onSubmit,
-	onPrepareSubmission,
-	hasPendingInput,
-	preparing,
 	initialDraft,
 	onSaveDraft,
 	onEscape,
@@ -275,15 +266,11 @@ export function QuestionDock({
 			)}
 			<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
 				<QuestionDockForm
-					viewReader={viewReader}
 					toolName={toolName}
 					toolCallId={toolCallId}
 					input={parsed}
 					active={expanded}
 					onSubmit={onSubmit}
-					onPrepareSubmission={onPrepareSubmission}
-					hasPendingInput={hasPendingInput}
-					preparing={preparing}
 					initialDraft={initialDraft}
 					onSaveDraft={onSaveDraft}
 					onEscape={onEscape}
@@ -369,15 +356,11 @@ export function QuestionDockBar({
 
 /** The expanded question: label, question, options, and the unified bottom row. */
 function QuestionDockForm({
-	viewReader,
 	toolName,
 	toolCallId,
 	input,
 	active,
 	onSubmit,
-	onPrepareSubmission,
-	hasPendingInput,
-	preparing,
 	initialDraft,
 	onSaveDraft,
 	onEscape,
@@ -505,31 +488,11 @@ function QuestionDockForm({
 			? text.trim().length > 0
 			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
 
-	const canSubmit = nativeCanSubmit || hasPendingInput?.(qd) === true;
-	const currentQuestion = useRef(qd); currentQuestion.current = qd;
-	const mounted = useRef(true);
-	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-	const formValues = useRef({ sel, other, confIdx }); formValues.current = { sel, other, confIdx };
-	useLayoutEffect(() => {
-		if (!viewReader) return;
-		const read = (): NativeQuestionViewState => {
-			const { sel, other, confIdx } = formValues.current;
-			return { question: qd, draft: { dontKnow: sel.dontKnow,
-				values: [...sel.selected].flatMap(index => qd.options[index] ? [qd.options[index]!.value] : []),
-				otherSelected: sel.otherSelected, other, text: answerTextRef.current, thinking: thinkingTextRef.current,
-				...(kind === "quiz" ? { confidence: CONFIDENCE_STOPS[confIdx] } : {}) } };
-		};
-		viewReader.current = read;
-		return () => { if (viewReader.current === read) viewReader.current = null; };
-	}, [viewReader, qd, kind]);
-	const viewPresentationKey = JSON.stringify({ ...toClientQuestion(qd), questionType: qd.questionType });
-	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, sel, other, text, thinking, confIdx, viewPresentationKey]);
+	const canSubmit = nativeCanSubmit;
+	const formValues = useRef({ sel, other, confIdx });
+	formValues.current = { sel, other, confIdx };
 	const submit = () => {
-		if (!canSubmit || compactionRunning || preparing) return;
-		if (onPrepareSubmission) {
-			onPrepareSubmission({ question: qd, isCurrent: () => mounted.current && currentQuestion.current === qd && isInteractionScopeEligible(rootRef.current, controller), capture: captureRequest });
-			return;
-		}
+		if (!canSubmit || compactionRunning) return;
 		/* FINISH DICTATION FIRST (owner, 2026-10-01): Enter may arrive while
 		 * a run is live with reasoning still in Deepgram's hands. Stop the
 		 * run, let the last finals land in the target field, and only then
@@ -1106,7 +1069,7 @@ function QuestionDockForm({
 					label={qd.mode === "text" ? "Your answer" : "Your thinking"}
 					compacting={compactionRunning}
 					actions={
-						<Button type="submit" disabled={!canSubmit || compactionRunning || preparing}
+						<Button type="submit" disabled={!canSubmit || compactionRunning}
 							className="h-9 rounded-[6px] px-3.5 text-sm font-medium">
 							Submit answer
 						</Button>

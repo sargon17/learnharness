@@ -7,28 +7,12 @@
  * of "ai" (safe everywhere: server, client, tests). See docs/archive/vision.md.
  */
 import type { CallUsage } from "./chat.ts";
-import type { PluginBackgroundResult } from "../plugin-workers.ts";
 import type { LhMessage, LhMarkerMessage } from "../native-messages.ts";
 import { newHandoffMessage } from "../native-messages.ts";
 
 // ─── Async sub-agent jobs (docs/archive/vision.md §2.5; docs/archive/plan.md Wave 0 protocol) ────────────
 
-export type BuiltinJobKind = "research" | "demo" | "visual" | "pdf";
-export type JobKind = BuiltinJobKind | "plugin";
-export function isBuiltinJobKind(kind: JobKind): kind is BuiltinJobKind {
-	return kind !== "plugin";
-}
-/** Host-owned durable linkage. Never contains filesystem paths. */
-export interface PluginJobMetadata {
-	pluginId: string;
-	toolName: string;
-	workerId: string;
-	requestId: string;
-	taskId?: string;
-	input?: unknown;
-	label?: string;
-}
-export type JobResult = ResearchResult | DemoResult | VisualResult | PdfResult | PluginBackgroundResult;
+export type JobKind = "research" | "demo" | "visual" | "pdf";
 export type JobStatus = "running" | "done" | "error";
 
 export interface JobRecord {
@@ -40,9 +24,8 @@ export interface JobRecord {
 	/** Dispatch-time arguments, saved before spawn. Older jobs resolve from history. */
 	input?: unknown;
 	/** Session-owned delivery, independent of the worker's terminal outcome.
-	 * A failure notice uses error text, never an invented result or learner abort.
 	 * Absent on legacy records: old terminal jobs must never be replayed. */
-	delivery?: { kind: "result" | "abort" | "failure"; status: "pending" | "delivered" };
+	delivery?: { kind: "result" | "abort"; status: "pending" | "delivered" };
 	/** Worker computation only; a pending delivery does not keep it running. */
 	status: JobStatus;
 	/** Latest human-readable activity line, e.g. `web_search: "sigma.js v3"`. */
@@ -57,7 +40,6 @@ export interface JobRecord {
 	 * inferred at read time (core/prices.ts). Absent on pre-2026-09 jobs and
 	 * until the runner's capture lands — renderers show "—", never zero. */
 	usage?: JobUsage;
-	plugin?: PluginJobMetadata;
 }
 
 /** Accumulated model usage for one worker run: token totals plus a call
@@ -308,14 +290,12 @@ export interface SubagentResultMeta {
 	 * the teacher is told so its promise of a result doesn't hang
 	 * silently in the lesson. */
 	aborted?: true;
-	/** Delivery/recovery failure, not a learner abort or fabricated task outcome. */
-	failure?: string;
 }
 
 /** The data-subagent-artifact part payload: what the UI renders. */
 export interface SubagentArtifactData {
 	kind: JobKind;
-	result: JobResult;
+	result: ResearchResult | DemoResult | VisualResult | PdfResult;
 	/** The learner's pinned UI state (invert switch) riding the record. */
 	ui?: { inverted?: boolean };
 }
@@ -323,7 +303,7 @@ export interface SubagentArtifactData {
 /** A result steer's marker details: the UI's meta + artifact in one
  *  payload (the projection splits it into metadata + data part). */
 export interface SteerDetails extends SubagentResultMeta {
-	result: JobResult;
+	result: ResearchResult | DemoResult | VisualResult | PdfResult;
 	/** LEARNER UI state pinned onto the artifact (owner, 2026-10-07): the
 	 *  invert switch's position, persisted so navigating away and back (or
 	 *  restarting) keeps it. A VIEW preference — never enters the teacher's
@@ -354,9 +334,8 @@ export type SteerMessage = LhMarkerMessage;
 /** Whether a result is the failure shape (html/svg empty, failure brief). */
 export function isSubagentFailure(
 	kind: JobKind,
-	result: JobResult,
+	result: ResearchResult | DemoResult | VisualResult | PdfResult,
 ): boolean {
-	if (kind === "plugin") return (result as PluginBackgroundResult).outcome.status !== "succeeded";
 	if (kind === "research") {
 		const r = result as ResearchResult;
 		return r.sources.length === 0 && /^Research failed:/i.test(r.brief);
@@ -374,8 +353,7 @@ export function isSubagentFailure(
 }
 
 /** The model-facing text of a steer: what the result IS, what to do with it. */
-function steerText(kind: JobKind, result: JobResult): string {
-	if (kind === "plugin") return (result as PluginBackgroundResult).text;
+function steerText(kind: JobKind, result: ResearchResult | DemoResult | VisualResult | PdfResult): string {
 	if (isSubagentFailure(kind, result)) {
 		if (kind === "research")
 			return `${(result as ResearchResult).brief}\n\nContinue with what you can establish and flag the uncertainty to the learner.`;
@@ -411,7 +389,7 @@ function steerText(kind: JobKind, result: JobResult): string {
  */
 export function buildSubagentSteer(
 	job: Pick<JobRecord, "id" | "kind" | "toolCallId">,
-	result: JobResult,
+	result: ResearchResult | DemoResult | VisualResult | PdfResult,
 ): SteerMessage {
 	return {
 		id: `steer_${job.id}`,
@@ -447,23 +425,9 @@ export function buildAbortSteer(
 	};
 }
 
-/** Honest pipeline failure: same deterministic marker id, no invented task result. */
-export function buildJobFailureSteer(
-	job: Pick<JobRecord, "id" | "kind" | "toolCallId">,
-	failure: string,
-): SteerMessage {
-	return {
-		id: `steer_${job.id}`, role: "custom", customType: "subagent-abort", display: true,
-		content: `Background job recovery or delivery failed: ${failure}. No worker outcome can be asserted. Acknowledge the failure and continue without waiting for this result.`,
-		details: { jobId: job.id, kind: job.kind, toolCallId: job.toolCallId, failure },
-		timestamp: Date.now(),
-	};
-}
-
 /** What the teacher reads: one line telling it the result is not coming,
  * how to acknowledge, and that re-dispatching is allowed. */
 function abortText(kind: JobKind): string {
-	if (kind === "plugin") return "The learner aborted the background job before computation completed. Acknowledge it briefly and continue without waiting for a result.";
 	if (kind === "research")
 		return "Research aborted — the learner aborted the research job, so no brief is coming. Acknowledge it in one line and continue teaching without it (or offer to re-dispatch it).";
 	if (kind === "demo")

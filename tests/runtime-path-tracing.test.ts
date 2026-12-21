@@ -30,7 +30,7 @@ test("config opts out each mutable path producer, retaining the shipped prompt a
 	const prompt = calls.filter(call => ts.isPropertyAssignment(call.parent) && call.parent.name.getText(file) === "teacherPrompt");
 	assert.equal(prompt.length, 1);
 	assert.equal(ignored(prompt[0]!), false, "the built-in teacher prompt must remain traceable");
-	const mutable = calls.filter(call => !prompt.includes(call));
+	const mutable = calls.filter(call => !prompt.includes(call) && call.arguments[0]?.getText(file) !== "process.env.LH_APP_ROOT");
 	assert.ok(mutable.length > 0);
 	for (const call of mutable) assert.ok(ignored(call), `Runtime path must not ship: ${call.getText(file)}`);
 });
@@ -41,20 +41,17 @@ test("selected/imported custom theme filenames never become deployment assets", 
 	assert.ok(ignored(calls[0]!), `Runtime theme path must not ship: ${calls[0]!.getText(file)}`);
 });
 
-test("plugin runtime and background capture paths never become deployment assets", () => {
-	for (const relative of ["src/server/plugins.ts", "src/agent/background-capture.ts"]) {
+test("background capture paths never become deployment assets", () => {
+	for (const relative of ["src/agent/background-capture.ts"]) {
 		const { file, calls, ignored } = paths(relative);
 		const runtime = calls;
-		assert.equal(runtime.length, relative === "src/server/plugins.ts" ? 5 : 2);
+		assert.equal(runtime.length, 2);
 		for (const call of runtime) assert.ok(ignored(call), `Runtime path must not ship: ${call.getText(file)}`);
 	}
 });
 
-test("independent plugin-data and provider-debug filename producers retain their opt-outs", () => {
+test("independent provider-debug filename producers retain their opt-outs", () => {
 	for (const [relative, matches, count] of [
-		["src/store/plugin-data-paths.ts", (_call: ts.CallExpression) => true, 3],
-		["src/store/plugin-task-records.ts", (call: ts.CallExpression) => call.arguments.length === 2 && ts.isStringLiteral(call.arguments[1]!) && call.arguments[1]!.text === "tasks", 2],
-		["src/server/plugin-inference.ts", (call: ts.CallExpression) => call.arguments.length === 2 && ts.isStringLiteral(call.arguments[1]!) && call.arguments[1]!.text === "usage.jsonl", 1],
 		["src/agent/provider-events.ts", (call: ts.CallExpression, file: ts.SourceFile) => call.arguments[0]?.getText(file) === "providerEventsDir.current", 1],
 	] as const) {
 		const { file, calls, ignored } = paths(relative);

@@ -1,16 +1,14 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { ViewReaderRef } from "./session-view-readers";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRightIcon, PencilLine } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
-import { joinDictation, useDictationTarget } from "@/components/dictation";
+import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
-import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { isInteractionScopeEligible } from "./interaction-scope";
 import { PathInput } from "@/components/path-input";
-import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
 import { QuestionResponse, responseInput } from "./question-response";
 
 /**
@@ -25,7 +23,6 @@ import { QuestionResponse, responseInput } from "./question-response";
  */
 
 export interface PracticeDockProps {
-	viewReader?: ViewReaderRef<string>;
 	/** The active problem's tool-call id (submissions target it). */
 	problemCallId: string;
 	/** The pose's arguments — only the statement is the learner's (the
@@ -37,18 +34,7 @@ export interface PracticeDockProps {
 	/** Inline practice keeps the problem in the transcript. */
 	onCollapse?: () => void;
 	/** text — POST {type:"thinking"} (one lane; the register is read from the text). */
-	onSubmit: (text: string) => void;
-	onPrepareSubmission?: PrepareThinkingSubmission;
-	/** Host-owned alternative editor. The native statement/thinking/controls stay shared. */
-	customInput?: {
-		editor: ReactNode;
-		thinking: string;
-		onThinkingChange(value: string): void;
-		ready: boolean;
-		prepare: PrepareThinkingSubmission;
-	};
-	hasPendingInput?: boolean;
-	preparing?: boolean;
+	onSubmit: (text: string, accepted: () => void) => void;
 	/** Escape in the thinking field stops dictation (threaded from the page). */
 	onEscape?: () => void;
 	/** Compaction is running for this chat (owner round 14): the thinking
@@ -58,7 +44,7 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onCollapse, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ problemCallId, input, expanded, onExpand, onCollapse, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLElement>(null);
 	const editor = useRef<HTMLDivElement>(null);
@@ -69,21 +55,12 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			rootRef.current?.scrollIntoView({ block: "nearest" });
 		}
 	}, [lab, expanded]);
-	const [nativeThinking, setNativeThinking] = useState("");
-	const custom = useRef(customInput); custom.current = customInput;
-	const thinking = customInput ? customInput.thinking : nativeThinking;
-	const setThinking = (value: string) => { if (custom.current) custom.current.onThinkingChange(value); else setNativeThinking(value); };
+	const [thinking, setThinking] = useState("");
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
 	// the tail, never a stale closure.
 	const thinkingRef = useRef(thinking); thinkingRef.current = thinking;
 	const editRevision = useRef(0);
-	useLayoutEffect(() => {
-		if (!viewReader) return;
-		const read = () => thinkingRef.current;
-		viewReader.current = read;
-		return () => { if (viewReader.current === read) viewReader.current = null; };
-	}, [viewReader]);
 
 	useDictationTarget(
 		useCallback(
@@ -97,23 +74,18 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 		true,
 	);
 
-	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, thinking]);
-	const submit = () => {
-		if (compactionRunning || preparing) return;
-		const prepare = customInput?.prepare ?? onPrepareSubmission;
-		if (prepare) {
-			if (customInput ? !customInput.ready : (!thinkingRef.current.trim() && !hasPendingInput)) return;
-			let capturedRevision = editRevision.current;
-			prepare(() => { capturedRevision = editRevision.current; return customInput ? thinkingRef.current : thinkingRef.current.trim(); }, captured => {
-				if (editRevision.current === capturedRevision && (customInput ? thinkingRef.current : thinkingRef.current.trim()) === captured) { thinkingRef.current = ""; setThinking(""); }
-			});
-			return;
-		}
+	const submit = async () => {
+		if (compactionRunning) return;
+		if (isDictationActive()) await finishDictation();
+		if (!rootRef.current) return;
 		const text = thinkingRef.current.trim();
 		if (text.length === 0) return;
-		thinkingRef.current = "";
-		setThinking("");
-		onSubmit(text);
+		const revision = editRevision.current;
+		onSubmit(text, () => {
+			if (editRevision.current !== revision) return;
+			thinkingRef.current = "";
+			setThinking("");
+		});
 	};
 
 	/* ENTER SUBMITS FROM ANYWHERE (owner round 6, 2026-10-05): dictation
@@ -125,7 +97,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	/* ── the collapsed bar ── */
 	const bar = (
 			<button
-				ref={element => { if (!customInput) rootRef.current = element; }}
+				ref={element => { rootRef.current = element; }}
 				type="button"
 				data-testid="practice-dock-bar"
 				onClick={onExpand}
@@ -136,7 +108,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				<span className="min-w-0 flex-1 truncate">{input.statement}</span>
 			</button>
 		);
-	if (!expanded && !customInput && !lab) return bar;
+	if (!expanded && !lab) return bar;
 
 	/* ── the expanded form ── */
 	return (
@@ -161,7 +133,6 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 						</div>
 					</div>
 				)}
-				{customInput?.editor}
 
 			{/* The learner's half: Enter SENDS (owner round 2, 2026-10-05);
 			    Shift+Enter makes a newline — less to decide about. */}
@@ -170,11 +141,11 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					<Button
 						type="button"
 						data-testid="practice-send"
-						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput)) || compactionRunning || preparing}
+						disabled={!thinking.trim() || compactionRunning}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 					>
-						{customInput ? "Submit" : "Submit thinking"}
+						Submit thinking
 					</Button>
 				}
 			>

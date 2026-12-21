@@ -191,8 +191,6 @@ class WorkerRequestStream extends AssistantMessageEventStream {
 			if (pendingSetup && this.controller.signal.aborted) this.cancel();
 			this.source = pendingSetup ? await source : source;
 			if (this.final) { this.stopSource(); return; }
-			// PluginStream.result() starts a competing drain unless its iterator
-			// is claimed FIRST. Native SDK result() itself is passive.
 			this.iterator = this.source[Symbol.asyncIterator]();
 			void Promise.resolve(this.source.result()).then(
 				(message) => this.finish(message),
@@ -277,8 +275,6 @@ class WorkerRequestStream extends AssistantMessageEventStream {
 		};
 		return iterator;
 	}
-	// Existing PluginStream cancellation closes its source via end(message).
-	// Treat that public SDK seam as ownership cleanup too, not just resolution.
 	override end(message?: AssistantMessage): void {
 		if (!this.final) this.finish(message ?? this.failure(true), message === undefined);
 		this.retireContinuation?.();

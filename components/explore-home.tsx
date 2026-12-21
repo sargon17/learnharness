@@ -5,7 +5,6 @@ import { ChevronRightIcon, NetworkIcon, PlusIcon } from "lucide-react";
 import { earlyFetch, useHomeDataMark } from "@/client/boot";
 import { exploreTopics, type ChatSummary, type SourceDirectory } from "@/src/core";
 import { Link, usePathname } from "./navigation";
-import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { useServerEvent, useServerResync } from "./server-events";
 import { useZeroKeys } from "./setup-cta";
 import { SetupDialog } from "./setup-dialog";
@@ -101,16 +100,12 @@ function TopicMap({ topics }: { topics: Topics }) {
 
 export function ExploreHome() {
 	const { topics, failed, refresh } = useTopics();
-	const bodyRef = useRef<HTMLDivElement>(null);
-	const pathname = usePathname();
-	const target = usePageSurfaceBoundary({ active: pathname === "/", viewKey: "/", bodyRef });
-	const chrome = useSurfaceChromeStyle(target);
 	const zeroKeys = useZeroKeys();
 	const [setup, setSetup] = useState(false);
 	return (
 		<div className="relative h-dvh">
 			<div className="lh-drag absolute inset-x-0 top-0 h-13" aria-hidden="true" />
-			<div ref={bodyRef} className="absolute inset-0">
+			<div className="absolute inset-0">
 				<main className="absolute inset-x-0 bottom-0 top-13 flex flex-col overflow-y-auto font-ui text-base" data-testid="explore-home">
 					<div className="@container mx-auto my-auto w-[90%] max-w-[620px] pb-20 pt-6">
 						<div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,9 +117,8 @@ export function ExploreHome() {
 						{topics && <TopicMap topics={topics} />}
 					</div>
 				</main>
-				<SurfaceRegion target={target} />
 			</div>
-			<header style={chrome} className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 px-3 py-2">
+			<header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 px-3 py-2">
 				<div className="pointer-events-auto contents"><SidebarToggle /></div>
 				<Hint label="Graph view" action="jump-graph">
 					<Link href="/?view=graph" className={`lh-no-drag pointer-events-auto ml-auto ${action}`}><NetworkIcon aria-hidden className="size-4" />Graph</Link>

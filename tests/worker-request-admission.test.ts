@@ -199,7 +199,7 @@ test("terminal and result observers can await a child at capacity one (release-b
 	assert.equal((await stream(model, context).result()).stopReason, "toolUse");
 });
 
-/** Same lazy result convention as production PluginStream. */
+/** A lazy result implementation must not compete with the iterator. */
 class PullStream extends AssistantMessageEventStream {
 	started = false;
 	pulls = 0;

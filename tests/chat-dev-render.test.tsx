@@ -5,7 +5,6 @@ import { renderToString } from "react-dom/server";
 import { Chat } from "../components/chat.tsx";
 import { ActivityProvider } from "../components/activity-dock.tsx";
 import { InteractionLayersProvider } from "../components/interaction-layers.tsx";
-import { PluginsProvider } from "../components/plugins.tsx";
 import { ServerEventsProvider } from "../components/server-events.tsx";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { SettingsDialogProvider } from "../components/settings/settings-dialog.tsx";
@@ -24,7 +23,6 @@ describe("chat server render (React development build)", () => {
 			<RouterContext.Provider value={router}>
 			<PathnameContext.Provider value="/chat/chat_dev_render">
 			<ServerEventsProvider>
-				<PluginsProvider>
 					<AppearanceProvider initialAppearance={undefined} initialTheme={DEFAULT_THEME}>
 						<SidebarProvider>
 							<ActivityProvider>
@@ -36,7 +34,6 @@ describe("chat server render (React development build)", () => {
 							</ActivityProvider>
 						</SidebarProvider>
 					</AppearanceProvider>
-				</PluginsProvider>
 			</ServerEventsProvider>
 			</PathnameContext.Provider>
 			</RouterContext.Provider>,
