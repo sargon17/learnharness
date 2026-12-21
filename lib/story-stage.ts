@@ -370,7 +370,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 						),
 				};
 			},
-			code({ id: p, lines, language }) {
+			code({ id: p, lines }) {
 				if (trace) return trace.draw(W, esc);
 				const size = fit(42 * k1, longest(lines.flatMap((l: string, k: number) => all(`${p}.l${k}`, l))), W - 84, MONO),
 					step = size * 1.75,
@@ -393,7 +393,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 											step * 0.5 + size * 0.34,
 											l,
 											size,
-											mono + (language ? " data-source" : ""),
+											mono + " data-source",
 											{},
 											/^\s*(--|#|\/\/)/.test(l) ? "soft" : "on",
 											W - 84,

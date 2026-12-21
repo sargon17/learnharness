@@ -248,3 +248,21 @@ test("nothing a writer puts in a scene comes out as markup", () => {
 	}
 	assert.ok(drawn > 25, `${drawn} drawn`);
 });
+
+test("untagged story code exposes source lines for font highlighting without marking table cells", () => {
+	const target = host();
+	createStage(target).add({
+		...scene,
+		scene: {
+			...scene.scene,
+			parts: [
+				{ id: "c", kind: "code", lines: ["const size = 42;"] },
+				{ id: "t", kind: "table", columns: ["x"], rows: [["1"]] },
+			],
+			moves: [],
+		},
+	});
+	const svg = target.html.join("");
+	assert.match(svg, /<text[^>]*data-source[^>]*>const size = 42;/);
+	assert.equal(svg.match(/data-source/g)?.length, 1);
+});

@@ -683,9 +683,23 @@ body {
 [data-streamdown="code-block"] :is(pre, code) {
 	font-variant-ligatures: var(--lh-code-ligatures, none);
 }
+@font-face {
+	font-family: "Geist Mono Highlight";
+	src: url("./fonts/geist-highlight/GeistMonoHighlight.woff2") format("woff2");
+	font-display: swap;
+}
+/* Prism adds tspans to colored lines, including when a grammar loads late. */
+[data-streamdown="inline-code"],
+.story-stage text[data-source]:not(:has(tspan)) {
+	font-family: "Geist Mono Highlight", var(--font-mono);
+	font-kerning: none;
+	font-variation-settings: "THME" 1;
+	font-palette: var(--lh-highlight-palette);
+}
 /* Prism tokens in both Streamdown spans and story SVG text. */
 :root,
 .dark {
+	--lh-highlight-palette: dark;
 	--lh-syntax-comment: #a4acb9;
 	--lh-syntax-keyword: #d3a6ff;
 	--lh-syntax-string: #9bd6a3;
@@ -694,6 +708,7 @@ body {
 	--lh-syntax-operator: #83d8d1;
 }
 .light {
+	--lh-highlight-palette: light;
 	--lh-syntax-comment: #596372;
 	--lh-syntax-keyword: #762dad;
 	--lh-syntax-string: #216333;
