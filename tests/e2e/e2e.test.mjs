@@ -420,6 +420,33 @@ test("browser: teaching checks reveal in the lesson and stay open while rereadin
 	assert.deepEqual(problems, []);
 });
 
+test("browser: inline numbers and formulas share the question baseline", async () => {
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
+	const end = chat.messages.findIndex(m => m.toolName === "ask_user_question");
+	assert.ok(end > 0);
+	chat.id = "chat_baseline_01234567";
+	chat.messages = chat.messages.slice(0, end);
+	const call = chat.messages.at(-1).content.find(part => part.name === "ask_user_question");
+	call.arguments.question = "Find $23$ at index $3$. Compare $x^2$ with $2 + 3$.";
+	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
+	await visit("/chat/" + chat.id, "[data-question-part] .katex");
+	const offsets = await page.$eval("[data-question-part] p", async p => {
+		await document.fonts.ready;
+		// An empty inline block rests its bottom edge on the text baseline.
+		const markers = [p, ...p.querySelectorAll(".lh-inline-number, .katex-html > .katex-base")].map(el => {
+			const marker = document.createElement("span");
+			marker.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+			el.append(marker);
+			return marker;
+		});
+		const positions = markers.map(marker => marker.getBoundingClientRect().bottom);
+		markers.forEach(marker => marker.remove());
+		return positions.slice(1).map(y => y - positions[0]);
+	});
+	assert.ok(offsets.length >= 4);
+	assert.ok(offsets.every(offset => Math.abs(offset) < 1), JSON.stringify(offsets));
+});
+
 test("browser: question text follows reading size, options have a single divider and answers grow", async () => {
 	// Replay the teaching fixture up to its first multiple-choice prompt.
 	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
