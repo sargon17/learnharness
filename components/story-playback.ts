@@ -3,6 +3,34 @@ import { createStage, storyPaletteVars, type RGB, type StoryPalette, type StoryS
 import { colorStoryCode } from "@/lib/story-syntax";
 import type { StoryFeed } from "@/lib/story-feed";
 
+// Only replace the generic icon once the local PNG loads. Each label version
+// has its own slot so later changes and replay cannot inherit a stale logo.
+function loadLogos(root: Element) {
+	for (const slot of root.querySelectorAll("[data-story-logo]")) {
+		const name = slot.getAttribute("data-story-logo")!;
+		slot.removeAttribute("data-story-logo");
+		const image = document.createElementNS("http://www.w3.org/2000/svg", "image");
+		image.setAttribute("width", "24");
+		image.setAttribute("height", "24");
+		image.setAttribute("visibility", "hidden");
+		image.onload = () => {
+			const backing = document.createElementNS(image.namespaceURI, "rect");
+			backing.setAttribute("x", "-2");
+			backing.setAttribute("y", "-2");
+			backing.setAttribute("width", "28");
+			backing.setAttribute("height", "28");
+			backing.setAttribute("rx", "5");
+			backing.setAttribute("fill", "#fff");
+			backing.setAttribute("stroke", "none");
+			slot.firstElementChild?.replaceWith(backing);
+			image.removeAttribute("visibility");
+		};
+		image.onerror = () => image.remove();
+		slot.append(image);
+		image.setAttribute("href", "/api/story-logo?name=" + encodeURIComponent(name));
+	}
+}
+
 export const SPEEDS = [1, 1.25, 1.5, 2];
 
 /** The picture's colours, read from the app's theme. The accent is the story's own yellow, the same in both themes. */
@@ -118,7 +146,11 @@ export function useStoryPlayback(
 				const root = el(name);
 				if (root) colorStoryCode(root, language);
 			},
-			insert: (into, html) => (into === "cam" ? cam : el(into))?.insertAdjacentHTML("beforeend", html),
+			insert(into, html) {
+				const root = into === "cam" ? cam : el(into);
+				root?.insertAdjacentHTML("beforeend", html);
+				if (root && html.includes("data-story-logo=")) loadLogos(root);
+			},
 			el,
 		});
 		const audio = new Audio();
