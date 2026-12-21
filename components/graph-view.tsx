@@ -43,8 +43,8 @@
  *   - The persisted labelZoom setting keeps sigma's camera-ratio
  *     convention (1 = fit zoom, SMALLER = zoomed in): labels until
  *     zoom 0.5x means labels appear once zoomed in past 2x fit.
- *   - Click a node -> the detail card anchored just below it (flipping
- *     above near the bottom edge); any camera move dismisses it.
+ *   - The selected concept replaces the bottom composer and remains
+ *     selected through camera moves.
  *     Clicking the empty stage closes it. Search filtering hides nodes
  *     (and their edges) from rendering, picking, hover, AND labels;
  *     an open card closes if its node is filtered out.
@@ -71,7 +71,7 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider } from "@/components/settings/controls";
 import { Link } from "@/components/navigation";
-import { FileTextIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
+import { MinusIcon, PlusIcon, ScanIcon, XIcon, FileTextIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
@@ -243,14 +243,15 @@ function tokenHex(cssVar: string): string {
 
 // ---- Component ------------------------------------------------------------
 
-interface Selection {
-	node: GraphNode;
-	/** The sources that touched this node: chat ids (deep-linkable sessions)
-	 *  and notes-source ids ("src_…" — imported files, static entries). */
-	sourceIds: string[];
-	/** Node position in container pixels (at click time; camera moves
-	 *  dismiss the card, so it never needs re-anchoring). */
-	anchor: { x: number; y: number };
+export function graphNeighbors(edges: GraphSnapshot["logicalEdges"], selected: string | null, visible: ReadonlySet<string>) {
+	const ids = new Set<string>();
+	if (selected && visible.has(selected)) {
+		for (const { from, to } of edges) {
+			const other: string | null = from === selected ? to : to === selected ? from : null;
+			if (other && other !== selected && visible.has(other)) ids.add(other);
+		}
+	}
+	return ids;
 }
 
 /** One labeled range row for the rendering-settings panel. */
@@ -906,13 +907,13 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 		<>
 			<ToolContentResponse
 				mode="static"
-				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
+				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-lg)] [--lh-prose-leading:1.375]`}
 			>
 				{name}
 			</ToolContentResponse>
 			<ToolContentResponse
 				mode="static"
-				className={`${NODE_CARD_TYPE} mt-1 text-muted-foreground [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]`}
+				className={`${NODE_CARD_TYPE} mt-1 text-muted-foreground [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.625]`}
 			>
 				{statement}
 			</ToolContentResponse>
@@ -920,40 +921,17 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 	);
 }
 
-/** Keep the existing placement policy as static Markdown finishes rendering:
- * diagrams, plugin blocks and font reflow can resize a card after selection. */
-export function observeNodeCardPosition(card: HTMLDivElement, container: HTMLDivElement, anchor: { x: number; y: number }): () => void {
-	const place = () => {
-		const width = card.offsetWidth;
-		const height = card.offsetHeight;
-		const margin = 8;
-		const gap = 12;
-		const left = Math.min(
-			Math.max(anchor.x - width / 2, margin),
-			Math.max(container.clientWidth - width - margin, margin),
-		);
-		let top = anchor.y + gap;
-		if (top + height > container.clientHeight - margin) {
-			top = Math.max(anchor.y - gap - height, margin);
-		}
-		card.style.left = `${left}px`;
-		card.style.top = `${top}px`;
-		card.style.visibility = "visible";
-	};
-	place();
-	const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
-	observer?.observe(card);
-	observer?.observe(container);
-	return () => observer?.disconnect();
-}
-
 export function GraphView({
+	onConceptOpenChange,
+	composerRef,
 	chainSelectOpen = false,
 	practiceSelection,
 	onPracticeSelectionChange,
 	onChainSelectClose,
 	folderFilterSlot,
 }: {
+	composerRef?: React.RefObject<HTMLDivElement | null>;
+	onConceptOpenChange?: (open: boolean) => void;
 	/** Where the folder filter control portals: the home header's top-left
 	 *  chrome, after the sidebar toggle. Absent → no folder filter control. */
 	folderFilterSlot?: HTMLElement | null;
@@ -967,13 +945,12 @@ export function GraphView({
 	onPracticeSelectionChange?: (nodes: { id: string; name: string; statement: string }[]) => void;
 	onChainSelectClose?: () => void;
 }) {
-	const containerRef = useRef<HTMLDivElement | null>(null);
 	const interactions = useInteractionLayers();
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const { resolvedMode, colors } = useAppearance();
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
-	const [selected, setSelected] = useState<Selection | null>(null);
+	const [selectedId, setSelected] = useState<string | null>(null);
 	// The latest snapshot for the renderer's click callbacks (they are
 	// constructed once, so they read through this ref, never a closure).
 	const snapshotRef = useRef<GraphSnapshot | null>(null);
@@ -1355,16 +1332,7 @@ export function GraphView({
 		const renderer = new GraphCanvasRenderer(
 			canvas,
 			{
-				onSelect: (nodeId, pos) => {
-					const snap = snapshotRef.current;
-					const node = snap?.nodes.find((n) => n.id === nodeId);
-					if (!snap || !node) return;
-					setSelected({
-						node,
-						sourceIds: snap.nodeSessions[node.id] ?? [],
-						anchor: pos,
-					});
-				},
+				onSelect: (nodeId) => setSelected(nodeId),
 				onStageClick: () => setSelected(null),
 				// Right-click → the node context menu (node interlude). Null
 				// (empty stage) closes a stale menu; a pick opens one anchored
@@ -1379,12 +1347,8 @@ export function GraphView({
 					if (!node) return;
 					setCtxNode({ id: node.id, name: node.name, x: pos.x, y: pos.y });
 				},
-				// Any camera move detaches the card from its node — close
-				// it, and (debounced) remember where the camera stands. The
-				// context menu closes with it: a menu floating over a moved
-				// graph is anchored to nothing.
+				// Only the pointer-anchored context menu moves out of place.
 				onCameraMove: (t) => {
-					setSelected(null);
 					setCtxNode(null);
 					persistCamera(t);
 				},
@@ -1463,7 +1427,7 @@ export function GraphView({
 	useEffect(() => {
 		rendererRef.current?.setVisible(filtering ? visibleIds : null);
 		// The open detail card cannot outlive its node's visibility.
-		setSelected((sel) => (sel && visibleIds.has(sel.node.id) ? sel : null));
+		setSelected((sel) => (sel && visibleIds.has(sel) ? sel : null));
 	}, [visibleIds, filtering, isEmpty]);
 
 	// Feed #4 — region tuning. `isEmpty` in the deps (same as Feed #2):
@@ -1481,15 +1445,29 @@ export function GraphView({
 		rendererRef.current?.setPhysicsTuning(physicsTuning);
 	}, [physicsTuning, isEmpty]);
 
-	// Position the detail card: below the clicked node, flipped above near
-	// the bottom edge, clamped horizontally. Measure before paint, then keep
-	// the same placement policy when rich content or the container resizes.
+	const selected = selectedId && visibleIds.has(selectedId) ? snapshot?.nodes.find(n => n.id === selectedId) : undefined;
+	const sources = selected ? snapshot?.nodeSessions[selected.id] ?? [] : [];
+	const neighbors = useMemo(() => graphNeighbors(snapshot?.logicalEdges ?? [], selectedId, visibleIds), [snapshot, selectedId, visibleIds]);
 	useLayoutEffect(() => {
-		const card = cardRef.current;
-		const container = containerRef.current;
-		if (!selected || !card || !container) return;
-		return observeNodeCardPosition(card, container, selected.anchor);
-	}, [selected, isEmpty]);
+		onConceptOpenChange?.(!!selected);
+	}, [onConceptOpenChange, selected]);
+	useEffect(() => {
+		rendererRef.current?.setSelection(selected?.id ?? null, neighbors);
+	}, [selected, neighbors, isEmpty]);
+	useEffect(() => {
+		if (!selected || chainsOpen) return;
+		const close = (e: KeyboardEvent) => {
+			if (e.key !== "Escape" || e.defaultPrevented || interactions.isEscapeOwned(e) || !isInteractionScopeEligible(cardRef.current, interactions)) return;
+			interactions.claimEscape(e);
+			setSelected(null);
+		};
+		document.addEventListener("keydown", close);
+		return () => document.removeEventListener("keydown", close);
+	}, [selected, chainsOpen, interactions]);
+
+	const fit = () => {
+		rendererRef.current?.fit(60, cardRef.current ? cardRef.current.offsetHeight + 20 : composerRef?.current?.offsetHeight);
+	};
 
 	return (
 		<div className="relative h-full w-full">
@@ -1506,10 +1484,23 @@ export function GraphView({
 					</div>
 				</div>
 			) : (
-				<div ref={containerRef} className="relative h-full w-full">
+				<div className="relative h-full w-full">
 					{/* THE single canvas: every layer (hulls, edges, nodes, both
 					    label systems, hover) draws into it, once per frame. */}
-					<canvas ref={canvasRef} className="block h-full w-full touch-none" />
+					<canvas ref={canvasRef} className="block h-full w-full touch-none"
+						style={{ backgroundImage: "radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 17%, transparent) 0.8px, transparent 1px)", backgroundSize: "18px 18px" }} />
+					<div className="lh-no-drag absolute right-4 top-[min(50%,calc(55%_-_5rem))] flex -translate-y-1/2 flex-col rounded-xl border bg-card/95 p-1 shadow-sm">
+						{[
+							{ label: "Zoom in", icon: PlusIcon, action: () => rendererRef.current?.zoomBy(1.25) },
+							{ label: "Fit graph", icon: ScanIcon, action: fit },
+							{ label: "Zoom out", icon: MinusIcon, action: () => rendererRef.current?.zoomBy(0.8) },
+						].map(({ label, icon: Icon, action }) => (
+							<button key={label} type="button" aria-label={label} title={label} onClick={action}
+								className="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
+								<Icon className="size-4" />
+							</button>
+						))}
+					</div>
 					{/* The context menu's anchor: a zero-size point at the
 					    right-click position (canvas-relative == container-relative,
 					    the canvas fills this div). */}
@@ -1558,7 +1549,7 @@ export function GraphView({
 					// (the refetch would close it anyway, but the same frame
 					// should not show a card for a node the user just killed).
 					setDeletingNode(null);
-					if (selected && nodeIds.includes(selected.node.id)) setSelected(null);
+					if (selected && nodeIds.includes(selected.id)) setSelected(null);
 					// The wave-6 chain: every listener refetches on this. Clusters
 					// shrink / unrender below the minimum on the server's read.
 					window.dispatchEvent(new CustomEvent("lh:graph-revision", { detail: { graphRevision } }));
@@ -1648,20 +1639,30 @@ export function GraphView({
 
 			{selected && !isEmpty && (
 				<div
+					key={selected.id}
 					ref={cardRef}
-					// Positioned imperatively in the layout effect above; hidden
-					// until placed so the flip never flashes in the wrong spot.
-					style={{ visibility: "hidden", left: 0, top: 0 }}
-					// lh-no-drag: the card is placed anywhere on the canvas —
-					// when it lands in the top strip it must stay interactive
-					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					data-testid="graph-concept"
+					className="lh-no-drag absolute inset-x-0 bottom-5 mx-auto max-h-[45%] w-[calc(100%-2rem)] max-w-[44rem] overflow-auto rounded-2xl border bg-card p-5 shadow-lg"
 				>
-					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
-					{selected.sourceIds.length > 0 ? (
+					<button type="button" aria-label="Close concept" onClick={() => setSelected(null)}
+						className="sticky top-0 float-right -mr-2 -mt-2 ml-3 rounded-lg bg-card p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
+						<XIcon className="size-4" />
+					</button>
+					<NodeCardText name={selected.name} statement={selected.statement} />
+					{neighbors.size > 0 && (
+						<div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Connected concepts">
+							{snapshot?.nodes.filter(n => neighbors.has(n.id)).map(n => (
+								<button type="button" key={n.id} onClick={() => setSelected(n.id)} title={n.name}
+									className="max-w-full truncate rounded-lg bg-muted px-2.5 py-1.5 text-xs hover:bg-accent hover:underline">
+									{n.name}
+								</button>
+							))}
+						</div>
+					)}
+					{sources.length > 0 ? (
 						<div className="mt-3 flex flex-col gap-1">
-							<div className="text-xs text-muted-foreground">Sessions</div>
-							{selected.sourceIds.map((sourceId) => {
+							<div className="text-xs text-muted-foreground">Sources</div>
+							{sources.map((sourceId) => {
 								// An imported-notes file: a STATIC entry — the path,
 								// plain text, never a link (no session to open).
 								if (snapshot?.fileSources?.[sourceId] !== undefined) {
@@ -1678,7 +1679,7 @@ export function GraphView({
 								return (
 									<div key={sourceId} className="flex items-center gap-1.5">
 										<Link
-											href={propositionSessionHref(selected.node, sourceId)}
+											href={propositionSessionHref(selected, sourceId)}
 											className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
 										>
 											{snapshot?.sessions[sourceId] ?? sourceId}

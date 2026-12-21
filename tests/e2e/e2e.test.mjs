@@ -704,3 +704,93 @@ test("browser: Lab opens simulations wide and preserves the resized split", asyn
 	await page.evaluate(id => localStorage.removeItem("learnharness.board.v1." + id), CHATS.teach);
 	assert.deepEqual(problems, []);
 });
+
+test("browser: Map keeps the practice draft and picks through concept navigation", async () => {
+	await visit("/", "[data-session-id]");
+	const graph = await (await fetch(origin + "/api/graph")).json();
+	const chain = graph.impLinks.find(link => graph.positions[link.conclusion]);
+	const point = graph.positions[chain.conclusion];
+	const camera = { k: 3, x: 470 - 3 * point.x, y: 310 - 3 * point.y };
+	await page.evaluate(cam => localStorage.setItem("lh.graph.camera.v1", JSON.stringify(cam)), camera);
+	await visit("/?view=graph", "canvas");
+	const card = '[data-testid="graph-concept"]';
+	const chip = '[data-testid="practice-props-chip"]';
+	const editor = '[data-graph-composer] [contenteditable=true]';
+	await page.click('[data-testid="home-mode-practice"]');
+	await page.click(editor);
+	await page.keyboard.type("Practice relational databases");
+	await page.click(chip);
+	const pick = '[data-testid^="cluster-checkbox-"]:not(:disabled)';
+	await page.waitForSelector(pick);
+	await page.click(pick);
+	await page.waitForSelector('[data-testid="chain-practice-done"]');
+	await page.click('[data-testid="chain-practice-done"]');
+	await page.waitForSelector('[data-testid="chain-table-overlay"]', { hidden: true });
+	const picks = await page.$eval(chip, el => el.innerText);
+	assert.match(picks, /selected/);
+	// The server can settle the graph while a tab is open. Pick a live
+	// canvas hit rather than assuming a second fetch has the same layout.
+	const { x, y, camera: view } = await page.$eval("canvas", el => ({ ...el.getBoundingClientRect().toJSON(), camera: el.__zoom }));
+	const target = await page.$eval("canvas", canvas => {
+		const rect = canvas.getBoundingClientRect();
+		for (let radius = 0; radius <= 210; radius += 8) {
+			for (let angle = 0; angle < 2 * Math.PI; angle += 8 / Math.max(radius, 1)) {
+				const left = Math.round(rect.width / 2 + radius * Math.cos(angle));
+				const top = Math.round(320 + radius * Math.sin(angle));
+				canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: rect.x + left, clientY: rect.y + top }));
+				if (canvas.style.cursor === "pointer") return { left, top };
+			}
+		}
+	});
+	assert.ok(target);
+	const select = async () => {
+		await page.mouse.click(x + target.left, y + target.top);
+		await page.waitForSelector(card);
+		assert.equal(await page.$eval(editor, el => el.getClientRects().length), 0);
+	};
+	const restored = async () => {
+		await page.waitForSelector(card, { hidden: true });
+		assert.equal(await page.$eval(editor, el => el.innerText), "Practice relational databases");
+		assert.equal(await page.$eval(chip, el => el.innerText), picks);
+		assert.ok(await page.$('[data-placeholder="What do you want to practice?"]'));
+	};
+	await select();
+	const neighbor = '[aria-label="Connected concepts"] button';
+	const name = await page.$eval(neighbor, el => el.title);
+	await page.click(neighbor);
+	assert.ok((await page.$eval(card, el => el.innerText)).includes(name));
+	await page.keyboard.press("Escape");
+	await restored();
+	await select();
+	await page.click('[aria-label="Close concept"]');
+	await restored();
+	await select();
+	const empty = await page.$eval("canvas", canvas => {
+		const rect = canvas.getBoundingClientRect();
+		for (let top = 120; top < 500; top += 20) {
+			const pos = { clientX: rect.x + 25, clientY: rect.y + top };
+			canvas.dispatchEvent(new PointerEvent("pointermove", pos));
+			if (!canvas.style.cursor) return pos;
+		}
+	});
+	await page.mouse.click(empty.clientX, empty.clientY);
+	await restored();
+	await select();
+	await page.mouse.move(empty.clientX, empty.clientY);
+	await page.mouse.down();
+	await page.mouse.move(empty.clientX + 80, empty.clientY + 40, { steps: 4 });
+	await page.mouse.up();
+	assert.ok(await page.$(card));
+	await page.click('[aria-label="Zoom in"]');
+	await page.waitForFunction(k => document.querySelector("canvas").__zoom.k > k, {}, view.k);
+	await page.click('[aria-label="Zoom out"]');
+	await page.click('[aria-label="Fit graph"]');
+	assert.ok(await page.$(card));
+	await page.setViewport({ width: 820, height: 520 });
+	await page.waitForFunction(() => {
+		const button = document.querySelector('[aria-label="Zoom out"]');
+		const rect = button.getBoundingClientRect();
+		return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+	});
+	assert.deepEqual(problems, []);
+});
