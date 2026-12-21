@@ -21,6 +21,21 @@ const annotations = (root: ParentNode) => [...root.querySelectorAll('.katex[data
 // PR266 identified the less-than + letter trigger. Test the actual streaming
 // render seam, not a TeX-space workaround: valid TeX must remain byte-identical.
 for (const [name, surface] of Object.entries(surfaces)) describe(`streaming math — ${name}`, () => {
+	it("typesets standalone inline numbers as prose, including before punctuation", () => {
+		const doc = documentFor(surface(String.raw`You’re searching for $23$ in this sorted list. You’ve read only index $3$. Compare \(-2.5\) with $x^2$.`));
+		const numbers = [...doc.querySelectorAll(".lh-inline-number")];
+		assert.deepEqual(numbers.map(n => n.textContent), ["23", "3", "-2.5"]);
+		for (const n of numbers) {
+			assert.equal(n.getAttribute("data-tex"), n.textContent);
+			assert.equal(n.closest(".lh-nobreak"), null);
+		}
+		assert.deepEqual(annotations(doc), ["x^2"]);
+	});
+	it("preserves numeric display math and literal code", () => {
+		const doc = documentFor(surface("$$\n23\n$$\n\n`$3$`"));
+		assert.deepEqual(annotations(doc), ["23"]);
+		assert.equal(doc.querySelector(".lh-inline-number"), null);
+	});
 	for (const [source, tex] of [
 		["$a<b$", "a<b"],
 		["$$a<b$$", "a<b"],
