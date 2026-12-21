@@ -9,6 +9,53 @@ const ICONS = new Set(
 );
 const ACTIONS = ["show", "hide", "focus", "fail", "change", "send"];
 
+const hasTrace = (p: any) => p?.kind === "code" && p.trace !== undefined;
+
+function traceProblems(scene: StoryScene, code: any, marks: Set<string>): string[] {
+	const bad: string[] = [];
+	const { id, lines, trace } = code;
+	if (
+		!Array.isArray(lines) ||
+		!lines.length ||
+		lines.length > 8 ||
+		!lines.every((l) => typeof l === "string" && l.length <= 24 && !/[\r\n\t]/.test(l))
+	)
+		return ["trace needs 1 to 8 fixed lines of up to 24 characters, indented with spaces"];
+	if (
+		!Array.isArray(trace) ||
+		trace.length > 3 ||
+		new Set(trace).size !== trace.length ||
+		!trace.every((n) => typeof n === "string" && /^[a-zA-Z_]\w{0,9}$/.test(n))
+	)
+		return ["trace needs up to three distinct variable names of at most 10 characters"];
+	if (typeof id !== "string" || !/^[a-z][a-z0-9]*$/.test(id) || /^(all|at0|title[0-9]+)$/.test(id))
+		bad.push("use a short code id such as c");
+	if (scene.hidden?.length || (scene.hidden !== undefined && !Array.isArray(scene.hidden))) bad.push("a trace keeps all code visible");
+	if (!Array.isArray(scene.moves)) return [...bad, "trace needs a list of moves"];
+	if (scene.parts && !scene.moves.some((m) => Array.isArray(m) && m[1] === "focus"))
+		bad.push("start a trace by focusing the first executed line");
+	const targets = new Set<string>();
+	for (const move of scene.moves) {
+		if (!Array.isArray(move) || !marks.has(move[0]) || typeof move[2] !== "string") {
+			bad.push("trace move needs a narration mark");
+			continue;
+		}
+		const [mark, action, target, value] = move;
+		const focus = action === "focus" && move.length === 3 && lines.some((l: string, i: number) => l.trim() && target === `${id}.l${i}`);
+		const change =
+			action === "change" &&
+			move.length === 4 &&
+			typeof value === "string" &&
+			!/[\r\n\t]/.test(value) &&
+			(target === id + ".out" ? value.length <= 18 : value.length <= 10 && trace.some((_: string, i: number) => target === `${id}.v${i}`));
+		const key = mark + ":" + (focus ? "line" : target);
+		if ((!focus && !change) || targets.has(key))
+			bad.push("trace needs one focus per mark on a code line and unique text changes to declared variables or output");
+		targets.add(key);
+	}
+	return bad;
+}
+
 const PLOT_ACTIONS = new Set(["show", "hide", "focus"]);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const ordered = (values: number[]) => values.every((n, i) => i === 0 || n > values[i - 1]!);
@@ -98,6 +145,13 @@ export function problems(scene: StoryScene, stage?: StoryScene, usable?: StorySc
 	const marks = marksOf(String(scene.say));
 	if (!parts?.length) bad.push(stage ? "parts can't be empty" : "the first scene needs at least one part");
 	if (scene.wait !== undefined && !(scene.wait >= 0)) bad.push("wait must be a number of seconds");
+	const trace = parts?.find(hasTrace);
+	if (trace) {
+		if (parts?.length !== 1) return [...bad, "traced code must be the only part"];
+		bad.push(...traceProblems(scene, trace, marks));
+		if (!bad.length) usable?.push(...scene.moves);
+		return bad;
+	}
 	// Names become ids in the drawing's markup, so nothing but a plain word may pass.
 	const add = (name: unknown, target: string) => {
 		if (typeof name !== "string" || !/^\w+$/.test(name)) bad.push("an id must be one plain word");
@@ -221,7 +275,7 @@ export function problems(scene: StoryScene, stage?: StoryScene, usable?: StorySc
 export function dropBadMoves(scene: StoryScene, stage?: StoryScene): void {
 	const usable: StoryScene["moves"] = [];
 	const bad = problems(scene, stage, usable);
-	if (bad.length && (scene.parts ?? stage?.parts)?.some((p) => p?.kind === "plot")) return;
+	if (bad.length && (scene.parts ?? stage?.parts)?.some((p) => p?.kind === "plot" || hasTrace(p))) return;
 	scene.moves = usable;
 }
 
@@ -246,7 +300,7 @@ function normalize(scene: StoryScene, stage?: StoryScene): StoryScene {
 		return value;
 	};
 	const shape = (p: any) =>
-		p?.kind === "plot"
+		p?.kind === "plot" || hasTrace(p)
 			? orderedKeys(p)
 			: [
 					p.kind,
@@ -262,19 +316,19 @@ function normalize(scene: StoryScene, stage?: StoryScene): StoryScene {
 				];
 	const ids = (s: StoryScene) => JSON.stringify((s.parts ?? []).map(shape));
 	if (stage && scene.parts?.length === 0) delete scene.parts;
-	const plot = (scene.parts ?? stage?.parts)?.some((p) => p?.kind === "plot");
+	const strict = (scene.parts ?? stage?.parts)?.some((p) => p?.kind === "plot" || hasTrace(p));
 	if (
 		stage &&
 		scene.parts &&
 		ids(scene) === ids(stage) &&
-		(!plot ||
+		(!strict ||
 			scene.hidden === undefined ||
 			(Array.isArray(scene.hidden) && JSON.stringify(scene.hidden) === JSON.stringify(stage.hidden ?? [])))
 	) {
 		delete scene.parts;
 		delete scene.hidden;
 	}
-	if (!plot) {
+	if (!strict) {
 		if (!scene.parts) delete scene.hidden;
 		else scene.hidden = Array.isArray(scene.hidden) ? scene.hidden : [];
 	}

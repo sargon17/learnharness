@@ -163,3 +163,17 @@
 		animation: none;
 	}
 }
+
+.story-stage .trace-line rect {
+	fill: transparent;
+}
+.story-stage .trace-line text:first-of-type {
+	fill: var(--muted-foreground);
+}
+.story-stage .trace-line[data-active="true"] rect {
+	fill: var(--story-accent);
+}
+.story-stage .trace-line[data-active="true"] text {
+	fill: var(--lh-story-on-accent);
+	font-weight: 650;
+}
