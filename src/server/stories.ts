@@ -251,6 +251,7 @@ export function createStoryService(deps: StoryDeps) {
 			model = `${engine.model.provider}:${engine.model.id}`;
 			if (!deps.voiceReady()) throw new Error("The voice is not downloaded.");
 			fs.mkdirSync(store.folder(id), { recursive: true });
+			voice.warm?.();
 			await write({
 				...call,
 				engine,

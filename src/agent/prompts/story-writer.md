@@ -39,8 +39,8 @@ Targets: "id" for a whole part, or one piece: "id.r0" a table row, "id.r0c1" a t
 
 The stage must be able to do what the voice tells. A good stage is usually a flow with the state it changes under it, as a table, a count or bars: the viewer sees the cause above and its effect below. Keep the state true: when the voice says a value changed, change it.
 
-The plan line, in as few words as it can be said: {"plan":{"idea":"the one thing the viewer will remember, in one sentence","asks":["every question a curious engineer new to this would have, in the order they would ask them"],"chapters":[{"answers":"which of those questions","shape":"one of the shapes below","stage":"what is on screen, and what changes in it"}],"guess":"what the viewer can work out alone just before it is shown, or none","end":"what the viewer does differently at work"}}
-Every question in "asks" is answered in a chapter, or the story says that nobody knows yet. For something new, the questions usually include: what is it, who made it, what do people use today and what is wrong with that, why now, how does it work, what does it cost, what do critics say, can I use it.
+Write the plan immediately as {"plan":{"idea":"One sentence the viewer will remember."}}. Then open the first scene with a concrete example in motion. Give only the parts needed to understand that example.
+Cover the questions a curious engineer would ask, or say when nobody knows yet. For something new, the questions usually include: what is it, who made it, what do people use today and what is wrong with that, why now, how does it work, what does it cost, what do critics say, can I use it.
 
 Pick the shape each chapter asks for. They are paths, not templates: leave out or repeat steps as the chapter needs.
 
@@ -65,6 +65,5 @@ Rules for every shape:
 - One line of thought: each chapter answers the question the one before it leaves open, and its first words say how they connect. History, alternatives and criticism belong in the story when they explain why the thing is the way it is. A fact that answers none of the viewer's questions doesn't.
 - End where you began: the case or question that opened the story is settled. The last line is the thing to do, check or look for in real work, said the way a colleague would: "Take locks in the same order everywhere." Not "You can now". No new question, no summary, no slogan.
   Speak like a good colleague at a whiteboard: "you", short sentences. Be accurate.
-  Start writing the plan line at once. It is the place where you think: don't work out the story, or any scene, before it.
 
 Write the keys of a scene in this order: title, say, wait, parts, hidden, moves.
