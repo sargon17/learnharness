@@ -8,7 +8,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import { PATHS } from "../../config.ts";
-import { dropBadMoves, problems, tidy } from "../core/story-scene.ts";
+import { checkScene } from "../core/story-scene.ts";
 import type { StoryScene } from "../core/story.ts";
 import type { PiEngine } from "./models.ts";
 import { streamSideAnswer } from "./side-chat.ts";
@@ -106,9 +106,7 @@ export async function repairScene(
 	});
 	if (result.usage) call.onUsage(result.usage);
 	if (result.outcome !== "done") throw new Error(result.errorMessage ?? "The repair did not finish");
-	const scene = tidy(JSON.parse(result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}") + 1)) as StoryScene, call.stage);
-	dropBadMoves(scene, call.stage);
-	const left = problems(scene, call.stage);
-	if (left.length) throw new Error(left.join("; "));
+	const { scene, bad } = checkScene(result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}") + 1), call.stage);
+	if (bad.length) throw new Error(bad.join("; "));
 	return scene;
 }

@@ -21,7 +21,7 @@ import { usageWasAdmitted } from "../agent/subscription-request-cycle.ts";
 import type { ChatRecord } from "../core/contracts/chat.ts";
 import type { ChatStore } from "../core/ports.ts";
 import type { LhMarkerMessage } from "../core/native-messages.ts";
-import { checkScene } from "../core/story-scene.ts";
+import { checkScene, tidy } from "../core/story-scene.ts";
 import { failureText, outcomeText, positionText } from "../core/story-script.ts";
 import { droppedWords, estimateTimes, mapTimes, parseSay, spokenTokens, type SpokenWord } from "../core/story-speech.ts";
 import type {
@@ -195,14 +195,39 @@ export function createStoryService(deps: StoryDeps) {
 		let early: Spoken | undefined;
 		let repaired = 0;
 
+		// Slots are local to this story. Publication still follows the writer's order.
+		const waiting: Array<() => void> = [];
+		let active = 0;
+		const repair = async (raw: string, bad: string[], on?: StoryScene) => {
+			if (active === 2) await new Promise<void>((resume) => waiting.push(resume));
+			else active++;
+			try {
+				signal.throwIfAborted();
+				repaired++;
+				return await rewrite({ ...call, engine, topic: input.topic, raw, bad, stage: on });
+			} finally {
+				const next = waiting.shift();
+				if (next) next();
+				else active--;
+			}
+		};
+
 		const finish = (raw: string, voiceEarly: Spoken | undefined) => {
 			const stageBefore = stage;
-			const checked = stage.then(async (on) => {
+			const checked = (async () => {
+				// A chapter that supplies its own picture can be repaired while the previous
+				// chapter is pending. Reconcile repeated pictures before publishing it.
+				if (raw.includes('"parts"')) {
+					const { scene, bad } = checkScene(raw);
+					if (scene.parts?.length) {
+						const chapter = bad.length ? await repair(raw, bad) : scene;
+						return tidy(chapter, await stageBefore);
+					}
+				}
+				const on = await stageBefore;
 				const { scene, bad } = checkScene(raw, on);
-				if (!bad.length) return scene;
-				repaired++;
-				return rewrite({ ...call, engine, topic: input.topic, raw, bad, stage: on });
-			});
+				return bad.length ? repair(raw, bad, on) : scene;
+			})();
 			stage = checked.then(
 				(scene) => (scene.parts ? scene : stageBefore),
 				() => stageBefore,

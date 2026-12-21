@@ -424,3 +424,35 @@ test("the writer's model is the chat's, at low thinking, unless its own setting 
 	assert.deepEqual(resolveStoryWriterSpec(undefined, own), { provider: "r", id: "w", thinkingLevel: "medium" });
 	assert.equal(resolveStoryWriterSpec(undefined, null), null);
 });
+
+test("chapter repairs overlap in pairs while inherited scenes keep the correct stage and order", async () => {
+	let active = 0,
+		peak = 0;
+	const done: string[] = [];
+	const { chat, service, input } = setup({
+		writer: {
+			async write(c: any) {
+				for (const id of ["a", "b", "c"]) {
+					c.onLine(scene(id, "Chapter.", { parts: [{ kind: "invalid", id }] }));
+					c.onLine(scene(id + "2", "{x}Count.", { moves: [["x", "focus", id]] }));
+				}
+			},
+			async repair(c: any) {
+				const s = JSON.parse(c.raw);
+				peak = Math.max(peak, ++active);
+				await delay(s.title === "a" ? 50 : 2);
+				active--;
+				done.push(s.title);
+				return { ...s, parts: [{ kind: "count", id: s.title, value: 1, label: s.title }] };
+			},
+		},
+	});
+	const id = service.start(chat.id, input);
+	await service.settled(id);
+	assert.equal(peak, 2);
+	assert.equal(done[0], "b");
+	assert.deepEqual(
+		service.get(id)!.scenes.map((s) => s.scene.title),
+		["a", "a2", "b", "b2", "c", "c2"],
+	);
+});

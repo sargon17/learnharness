@@ -16,7 +16,7 @@ export const plainSay = (say: string): string => say.replace(/\{\w+\}/g, "");
 
 /** What would break the drawing. Text that is a little too long is fine: the parts shrink to fit.
  *  `stage` is the scene whose parts are on screen; a scene with its own parts replaces it. */
-export function problems(scene: StoryScene, stage?: StoryScene): string[] {
+export function problems(scene: StoryScene, stage?: StoryScene, usable?: StoryScene["moves"]): string[] {
 	const bad: string[] = [];
 	const can = new Set<string>();
 	const numbers = new Map<string, number>();
@@ -24,7 +24,7 @@ export function problems(scene: StoryScene, stage?: StoryScene): string[] {
 	const is = (v: unknown, what: string) => typeof v === "string" || bad.push(what + " must be text");
 	const parts = (scene.parts ?? stage?.parts) as any[] | undefined;
 	is(scene.title, "title");
-	is(scene.say, "say");
+	if (typeof scene.say !== "string" || !plainSay(scene.say).trim()) bad.push("say needs narration");
 	const marks = marksOf(String(scene.say));
 	if (!parts?.length) bad.push(stage ? "parts can't be empty" : "the first scene needs at least one part");
 	if (scene.wait !== undefined && !(scene.wait >= 0)) bad.push("wait must be a number of seconds");
@@ -35,6 +35,10 @@ export function problems(scene: StoryScene, stage?: StoryScene): string[] {
 		can.add(target);
 	};
 	for (const p of parts ?? []) {
+		if (!p || typeof p !== "object") {
+			bad.push("invalid part");
+			continue;
+		}
 		add(p.id, p.id);
 		const piece = (k: string) => add(k, `${p.id}.${k}`);
 		try {
@@ -99,7 +103,20 @@ export function problems(scene: StoryScene, stage?: StoryScene): string[] {
 			bad.push(`part ${p?.id} is not complete`);
 		}
 	}
-	for (const m of scene.moves ?? []) {
+	if (scene.parts && scene.hidden) scene.hidden = scene.hidden.filter((target) => can.has(target));
+	if (!Array.isArray(scene.moves)) return [...bad, "moves must be a list"];
+	for (const m of scene.moves) {
+		const before = bad.length;
+		if (
+			!Array.isArray(m) ||
+			m.length < 3 ||
+			m.length > (m[1] === "send" ? 5 : 4) ||
+			!m.slice(0, 3).every((v) => typeof v === "string") ||
+			m.slice(3).some((v) => typeof v !== "string" && typeof v !== "number")
+		) {
+			bad.push("move must contain a mark, action and target");
+			continue;
+		}
 		if (!marks.has(m[0])) bad.push(`move ${m}: no word is marked ${m[0]}`);
 		if (!ACTIONS.includes(m[1])) bad.push(`move ${m}: there is no action ${m[1]}`);
 		if (!can.has(m[2])) bad.push(`move ${m}: there is no target ${m[2]}`);
@@ -110,20 +127,24 @@ export function problems(scene: StoryScene, stage?: StoryScene): string[] {
 				bad.push(`move ${m}: ${m[2]} needs a number${limit < Infinity ? " up to " + limit : ""}`);
 		} else if (m[1] === "change" && (typeof m[3] !== "string" || !/\.(r\d+c\d+|l\d+|i\d+)$|^[^.]+\.(?!left$|right$|r\d+$)\w+$/.test(m[2])))
 			bad.push(`move ${m}: change needs one piece of text and its new value`);
+		if (bad.length === before) usable?.push(m);
 	}
 	return bad;
 }
 
 /** A move that can't work is left out: the piece it was about is then simply there from the start. */
 export function dropBadMoves(scene: StoryScene, stage?: StoryScene): void {
-	scene.moves = (scene.moves ?? []).filter((m) => !problems({ ...scene, moves: [m] }, stage).some((b) => b.startsWith("move ")));
+	const usable: StoryScene["moves"] = [];
+	problems(scene, stage, usable);
+	scene.moves = usable;
 }
 
 /** Small things that need no second try. */
-export function tidy(scene: StoryScene, stage?: StoryScene): StoryScene {
+function normalize(scene: StoryScene, stage?: StoryScene): StoryScene {
 	// "{key} row" means "{key}row"
-	scene.say = String(scene.say).replace(/\{(\w+)\}\s+/g, "{$1}");
-	scene.moves ??= [];
+	if (typeof scene.say === "string") scene.say = scene.say.replace(/\{(\w+)\}\s+/g, "{$1}");
+	if (scene.moves === undefined) scene.moves = [];
+	if (scene.parts !== undefined && !Array.isArray(scene.parts)) throw new Error("invalid parts");
 	if (scene.wait) scene.wait = Math.min(8, Math.max(3, scene.wait));
 	// The same stage again is no new stage: drawing it again would lose everything that happened on it.
 	// The names alone don't tell: a new stage often calls its parts "f" and "t" again.
@@ -142,16 +163,13 @@ export function tidy(scene: StoryScene, stage?: StoryScene): StoryScene {
 	const ids = (s: StoryScene) => JSON.stringify((s.parts ?? []).map(shape));
 	if (stage && scene.parts && (!scene.parts.length || ids(scene) === ids(stage))) delete scene.parts;
 	if (!scene.parts) delete scene.hidden;
-	else {
-		const parts = scene.parts;
-		const text = JSON.stringify(parts);
-		const real = (x: unknown) =>
-			typeof x === "string" &&
-			x
-				.split(".")
-				.every((k, n) => (n ? /^(r\d+(c\d+)?|l\d+|i\d+|left|right)$/.test(k) || text.includes(`"${k}"`) : parts.some((p) => p.id === k)));
-		scene.hidden = (Array.isArray(scene.hidden) ? scene.hidden : []).filter(real);
-	}
+	else scene.hidden = Array.isArray(scene.hidden) ? scene.hidden : [];
+	return scene;
+}
+
+export function tidy(scene: StoryScene, stage?: StoryScene): StoryScene {
+	normalize(scene, stage);
+	if (scene.hidden?.length) problems(scene, stage);
 	return scene;
 }
 
@@ -159,15 +177,15 @@ export function tidy(scene: StoryScene, stage?: StoryScene): StoryScene {
 export function checkScene(raw: string, stage?: StoryScene): { scene: StoryScene; bad: string[] } {
 	let scene: StoryScene;
 	try {
-		scene = tidy(JSON.parse(raw) as StoryScene, stage);
+		scene = normalize(JSON.parse(raw) as StoryScene, stage);
 	} catch {
 		return { scene: {} as StoryScene, bad: ["it is not valid JSON"] };
 	}
-	const bad = problems(scene, stage);
-	// One or two bad moves are left out. A scene that would lose all its moves is written again.
-	if (bad.length && bad.every((b) => b.startsWith("move ")) && scene.moves.some((m) => !problems({ ...scene, moves: [m] }, stage).length)) {
-		dropBadMoves(scene, stage);
-		return { scene, bad: problems(scene, stage) };
+	const usable: StoryScene["moves"] = [];
+	const bad = problems(scene, stage, usable);
+	if (usable.length && bad.length && bad.every((b) => b.startsWith("move "))) {
+		scene.moves = usable;
+		return { scene, bad: [] };
 	}
 	return { scene, bad };
 }
