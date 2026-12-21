@@ -42,7 +42,7 @@ describe("SessionRow", () => {
 			const html = renderToStaticMarkup(<SessionRow chat={chat} active={false} compact={compact} onOpen={() => {}} />);
 			assert.match(html, /padding-left:12px/);
 			assert.match(html, /font-ui text-base[^>]*>Test session/);
-			assert.doesNotMatch(html, /hover:bg-/);
+			assert.match(html, /hover:bg-/);
 			if (compact) assert.match(html, /\bh-8\b/);
 			for (const attr of ["title", "aria-label"]) {
 				assert.ok(html.includes(`${attr}="Test session · Waiting for input · 2026-01-02"`));
@@ -86,10 +86,10 @@ describe("SessionRow", () => {
 		assert.doesNotMatch(html, /Waiting for input/);
 	});
 
-	it("active row is visually marked by the background alone (owner, round 5: no weight change)", () => {
+	it("active row has a rounded highlight and stronger title", () => {
 		const html = render(item({}), true);
-		assert.ok(html.includes("bg-accent/60"), "active background");
-		assert.ok(!html.includes("font-medium"), "weight is not a second channel doing the same job");
+		assert.match(html, /rounded-lg.*bg-accent font-medium/);
+		assert.match(html, /aria-current="page"/);
 	});
 });
 
@@ -111,15 +111,15 @@ describe("timeAgo", () => {
 	});
 });
 
-describe("SessionRow practice badge (practice sessions, 2026-10-04)", () => {
-	it("a practice row carries the dumbbell badge and the unified Working meta while busy (owner, 2026-10-10)", () => {
+describe("SessionRow mode and status", () => {
+	it("the Practice section identifies the mode while its rows show status", () => {
 		const html = render(item({ kind: "practice", busy: true }));
 		assert.match(html, /Working ·/);
 		assert.doesNotMatch(html, /Practicing…/);
-		assert.match(html, /aria-label="Practice session"/);
+		assert.doesNotMatch(html, /aria-label="Practice session"/);
 	});
 
-	it("a teaching row carries neither", () => {
+	it("a teaching row also omits a mode badge", () => {
 		const html = render(item({}));
 		assert.doesNotMatch(html, /Practice session/);
 		assert.doesNotMatch(html, /Practicing…/);
