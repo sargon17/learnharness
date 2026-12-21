@@ -153,7 +153,7 @@ export interface CanvasData {
 }
 
 export interface RendererCallbacks {
-	/** A node was clicked (screen position included for card anchoring). */
+	/** A node was clicked at the supplied canvas position. */
 	onSelect: (nodeId: string, screenPos: Pt) => void;
 	/** Right-click: the picked node (canvas-relative screen position) or
 	 *  null when the pointer hit empty stage — the caller opens/closes
@@ -631,8 +631,11 @@ export class GraphCanvasRenderer {
 	 *  tick and draws multiplied per displayed frame (20fps zoom bug). */
 	private inTick = false;
 
-	// Hover transition: fade 0 = resting, 1 = fully hovered; the animating
-	// flag keeps the loop scheduled until the fade settles (then rAF stops).
+	private selection: string | null = null;
+	private neighbors: ReadonlySet<string> = new Set();
+	private selectedShafts = new Path2D();
+	private selectedHeads = new Path2D();
+	// Hover fades independently of the persistent selection.
 	private hoverId: string | null = null;
 	/** The node the glow is drawn on. OUTLIVES hoverId on hover-out so the
 	 *  fade has something to draw (hoverId nulls instantly; without this
@@ -752,7 +755,7 @@ export class GraphCanvasRenderer {
 				this.refreshFitZoom(); // the gate's "1×" is viewport-bound
 				// Center-anchor (2026-09-17, owner): same world point under
 				// the NEW center. Applied through the zoom behavior like every
-				// camera move (d3 state, persistence, card-dismiss all agree).
+				// camera move (d3 state and persistence agree).
 				if (prevW > 0 && prevH > 0 && this.viewW > 0 && this.viewH > 0) {
 					select(canvas).call(
 						this.zoomBehavior.transform,
@@ -883,6 +886,13 @@ export class GraphCanvasRenderer {
 		if (changed) this.markDirty();
 	}
 
+	setSelection(id: string | null, neighbors: ReadonlySet<string>): void {
+		this.selection = id;
+		this.neighbors = neighbors;
+		this.builtVersion = -1;
+		this.markDirty();
+	}
+
 	setVisible(visible: ReadonlySet<string> | null): void {
 		this.visible = visible;
 		this.geoVersion++; // member visibility changes hulls + paths
@@ -892,13 +902,15 @@ export class GraphCanvasRenderer {
 	/** Frame the whole graph (padding included). Keeps the camera on later
 	 *  setData calls — call fit() only for an explicit re-frame (the
 	 *  first-ever open; afterwards the caller-persisted camera wins). */
-	fit(): void {
+	fit(top = 0, bottom = 0): void {
 		if (!this.data || this.data.nodes.length === 0 || !this.worldBBox) return;
 		const w = this.canvas.clientWidth;
 		const h = this.canvas.clientHeight;
 		if (w < 10 || h < 10) return; // layout not ready yet; the ResizeObserver retries
-		const t = fitTransform(this.worldBBox, w, h, 40);
-		this.kFit = t.k;
+		this.zoomTarget = null;
+		const t = fitTransform(this.worldBBox, w, Math.max(100, h - top - bottom), 40);
+		t.y += top;
+		this.refreshFitZoom();
 		this.hasFit = true;
 		select(this.canvas).call(
 			this.zoomBehavior.transform,
@@ -941,9 +953,13 @@ export class GraphCanvasRenderer {
 		e.preventDefault();
 		const delta = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002);
 		const { x, y } = this.eventPos(e);
+		this.zoomBy(Math.exp(delta), x, y);
+	};
+
+	zoomBy(factor: number, x = this.canvas.clientWidth / 2, y = this.canvas.clientHeight / 2): void {
 		const current = this.zoomTarget?.k ?? this.transform.k;
 		// Must stay inside the zoomBehavior's scaleExtent [0.02, 40].
-		const k = Math.min(Math.max(current * Math.exp(delta), 0.02), 40);
+		const k = Math.min(Math.max(current * factor, 0.02), 40);
 		this.zoomTarget = { k, x, y };
 		// Fresh easing clock so the glide starts gentle, never half-done.
 		this.lastTickAt = performance.now();
@@ -1278,8 +1294,18 @@ export class GraphCanvasRenderer {
 		// edge. Single-premise arguments arrive here as ordinary
 		// proposition→proposition edges and draw exactly like any arrow.
 		const arrowLen = settings.arrowLength;
-		const shafts = new Path2D();
-		const heads = new Path2D();
+		this.shaftsPath = new Path2D();
+		this.headsPath = new Path2D();
+		this.selectedShafts = new Path2D();
+		this.selectedHeads = new Path2D();
+		// Follow the selected premise through a junction to its conclusion,
+		// without highlighting the other premises as direct neighbors.
+		const junctions = new Set<string>();
+		if (this.selection) {
+			for (const link of data.impLinks ?? []) {
+				if (link.conclusion === this.selection || link.premises.includes(this.selection)) junctions.add(link.id);
+			}
+		}
 		for (const e of data.edges) {
 			if (!isVisible(e.from) || !isVisible(e.to)) continue;
 			const a = this.nodeById.get(e.from);
@@ -1289,6 +1315,11 @@ export class GraphCanvasRenderer {
 			const outOfImp = isImpNodeId(e.from);
 			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
 			if (!g) continue;
+			const active = e.from === this.selection || e.to === this.selection ||
+				(junctions.has(e.from) && this.neighbors.has(e.to)) ||
+				(junctions.has(e.to) && this.neighbors.has(e.from));
+			const shafts = active ? this.selectedShafts : this.shaftsPath;
+			const heads = active ? this.selectedHeads : this.headsPath;
 			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
 			if (intoImp) {
 				// toRadius 0 put the tip AT the imp node's center: the
@@ -1302,8 +1333,6 @@ export class GraphCanvasRenderer {
 				heads.closePath();
 			}
 		}
-		this.shaftsPath = shafts;
-		this.headsPath = heads;
 
 		// Cluster regions are NOT built here: they rasterize into their own
 		// low-res bitmap (see buildRegions), on their own rebuild schedule
@@ -1680,13 +1709,34 @@ export class GraphCanvasRenderer {
 			ctx.fillStyle = data.colors.edge;
 			ctx.lineWidth = settings.edgeWidth / k;
 			ctx.lineCap = "round";
+			ctx.save();
+			if (this.selection) ctx.globalAlpha = 0.32;
 			ctx.stroke(this.shaftsPath);
 			ctx.fill(this.headsPath);
+			ctx.restore();
+			if (this.selection) {
+				ctx.strokeStyle = ctx.fillStyle = data.colors.hoverText;
+				ctx.lineWidth = (settings.edgeWidth + 1) / k;
+				ctx.stroke(this.selectedShafts);
+				ctx.fill(this.selectedHeads);
+			}
 		}
 
 		// 4. Nodes: one cached Path2D, one fill.
 		ctx.fillStyle = data.colors.node;
 		ctx.fill(this.nodesPath);
+		if (this.selection) {
+			ctx.strokeStyle = data.colors.hoverText;
+			for (const id of [this.selection, ...this.neighbors]) {
+				const node = this.nodeById.get(id);
+				if (!node || (this.visible && !this.visible.has(id))) continue;
+				const primary = id === this.selection;
+				ctx.lineWidth = (primary ? 2.5 : 1.25) / k;
+				ctx.beginPath();
+				ctx.arc(node.x, node.y, nodeR + (primary ? 5 : 2.5) / k, 0, Math.PI * 2);
+				ctx.stroke();
+			}
+		}
 
 		// 6. Node labels — one global gate, faded together. World-scaled
 		// with the graph (they grow as you zoom in, Obsidian-style).
