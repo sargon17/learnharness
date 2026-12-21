@@ -78,6 +78,7 @@ export function useStoryPlayback(
 	const [status, setStatus] = useState<PlayStatus>("waiting");
 	const [speed, setSpeedState] = useState(1);
 	const [scene, setScene] = useState(0);
+	const [description, setDescription] = useState<string>();
 	const [refused, setRefused] = useState(false);
 	const [caption, setCaption] = useState<{ key: string; line: { text: string; state: string }[] }>();
 	const think = useRef<HTMLElement | null>(null);
@@ -220,6 +221,7 @@ export function useStoryPlayback(
 			bump();
 		};
 
+		let described: string | undefined;
 		let last = performance.now(),
 			frame = 0;
 		const tick = (ts: number) => {
@@ -237,6 +239,8 @@ export function useStoryPlayback(
 				me.dirty = false;
 				const t = (stage.scenes[me.now]?.start ?? 0) + Math.min(me.local, me.lengths[me.now] ?? 0);
 				stage.render(t, palette.current, reduced.matches);
+				const visible = stage.description(t);
+				if (visible !== described) setDescription((described = visible));
 				const c = stage.caption(t);
 				const key = c ? `${c.index}:${c.states.join(",")}` : "";
 				if (key !== me.shown) {
@@ -268,5 +272,5 @@ export function useStoryPlayback(
 		live.current.take?.();
 	}, [feed]);
 
-	return { status, speed, scene, count: feed.scenes.length, caption, refused, vars, think, segments, api };
+	return { status, speed, scene, count: feed.scenes.length, caption, description, refused, vars, think, segments, api };
 }

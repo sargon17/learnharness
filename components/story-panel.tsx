@@ -38,7 +38,7 @@ function Player({ board, story }: { board: ExerciseWorkspace; story: StoryShelf 
 				<svg
 					viewBox="0 0 1080 1480"
 					role="img"
-					aria-label={story.title}
+					aria-label={play.description ? `${story.title}. ${play.description}` : story.title}
 					strokeLinejoin="round"
 					strokeLinecap="round"
 					style={nothing || failed ? { display: "none" } : undefined}
