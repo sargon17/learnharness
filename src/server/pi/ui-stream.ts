@@ -1,3 +1,4 @@
+import type { DirectStory } from "../../agent/tools/story.ts";
 import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { ToolCallIdUniquifier } from "./call-ids.ts";
 import type { SubscriptionRequestCycle } from "../../agent/subscription-request-cycle.ts";
@@ -71,6 +72,7 @@ import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
 export type TurnWireEvent = AgentEvent | { type: "message_update"; message: AgentMessage } | { type: "error"; errorText: string };
 
 export interface PiTurnSpec {
+	directStory?: DirectStory;
 	/** Fresh reference cargo for an already-selected native run, including
 	 * an admission-recovery run. This hook never schedules a run itself. */
 	beforeCycle?: () => void;
@@ -229,6 +231,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 	// messages of its own (the prompt is composed per turn), so dropping
 	// the role wholesale is exact; revisit if prompt-updates ever land.
 	const settleWith = () => {
+		spec.directStory?.interrupt();
 		try {
 			const settled_ = [...agent.state.messages].filter((m) => (m as { role?: string }).role !== "system");
 			const mapped = (uniquifier?.remapSettled(settled_) as AgentMessage[]) ?? settled_;
@@ -256,7 +259,25 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		// WIRE DIET: slim the one event pi double-stuffs — our views read
 		// `message`, never `assistantMessageEvent` (same full partial twice).
 		if (uniqued) {
-			const wire: TurnWireEvent = uniqued.type === "message_update" ? { type: "message_update", message: uniqued.message } : uniqued;
+			let wire: TurnWireEvent = uniqued.type === "message_update" ? { type: "message_update", message: uniqued.message } : uniqued;
+			if (
+				spec.directStory &&
+				event.type === "message_update" &&
+				event.message.role === "assistant" &&
+				uniqued.type === "message_update" &&
+				uniqued.message.role === "assistant"
+			) {
+				const index = event.message.content.findIndex((b) => b.type === "toolCall" && b.name === "story");
+				const call = event.message.content[index],
+					mappedCall = uniqued.message.content[index];
+				if (call?.type === "toolCall" && mappedCall?.type === "toolCall") {
+					const storyId = spec.directStory.update(call.id, call.arguments, () => agent.abort());
+					if (storyId) {
+						const message = { ...uniqued.message, storyPreview: { storyId, toolCallId: mappedCall.id } };
+						wire = { type: "message_update", message };
+					}
+				}
+			}
 			send(wire);
 		}
 		if (event.type === "message_end") {

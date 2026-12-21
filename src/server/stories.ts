@@ -50,6 +50,9 @@ export interface StoryInput {
 	action: "open" | "suggest";
 }
 
+type StorySink = Pick<Parameters<typeof writeStory>[0], "onSay" | "onLine">;
+type DirectWriter = (sink: StorySink, signal: AbortSignal) => Promise<void>;
+
 export interface StoryDeps {
 	store: StoryStore;
 	chats: Pick<ChatStore, "getChat" | "appendTurnUsage">;
@@ -147,7 +150,7 @@ export function createStoryService(deps: StoryDeps) {
 		if (steer) deps.deliver(steer);
 	}
 
-	async function run(l: Live, input: StoryInput) {
+	async function run(l: Live, input: StoryInput, direct?: DirectWriter) {
 		const { signal } = l.controller;
 		const id = l.meta.id;
 		const usage: Usage[] = [];
@@ -204,7 +207,7 @@ export function createStoryService(deps: StoryDeps) {
 			try {
 				signal.throwIfAborted();
 				repaired++;
-				return await rewrite({ ...call, engine, topic: input.topic, raw, bad, stage: on });
+				return await rewrite({ ...call, engine: await getEngine(), topic: input.topic, raw, bad, stage: on });
 			} finally {
 				const next = waiting.shift();
 				if (next) next();
@@ -268,19 +271,19 @@ export function createStoryService(deps: StoryDeps) {
 		};
 
 		const chat = deps.chats.getChat(l.meta.chatId);
-		let engine!: PiEngine;
+		let engine: Promise<PiEngine> | undefined;
+		const getEngine = () =>
+			(engine ??= (async () => {
+				const built = chat ? await deps.engineFor(chat) : "The chat is gone.";
+				if (typeof built === "string") throw new Error(built);
+				model = `${built.model.provider}:${built.model.id}`;
+				return built;
+			})());
 		try {
-			const built = chat ? await deps.engineFor(chat) : "The chat is gone.";
-			if (typeof built === "string") throw new Error(built);
-			engine = built;
-			model = `${engine.model.provider}:${engine.model.id}`;
 			if (!deps.voiceReady()) throw new Error("The voice is not downloaded.");
 			fs.mkdirSync(store.folder(id), { recursive: true });
 			voice.warm?.();
-			await write({
-				...call,
-				engine,
-				brief: { title: input.title, topic: input.topic, learner: input.learner, facts: input.facts },
+			const sink: StorySink = {
 				onSay: (say) => {
 					early = begin(say);
 				},
@@ -296,7 +299,15 @@ export function createStoryService(deps: StoryDeps) {
 					planning = false;
 					finish(line, spoken);
 				},
-			});
+			};
+			if (direct) await direct(sink, signal);
+			else
+				await write({
+					...call,
+					...sink,
+					engine: await getEngine(),
+					brief: { title: input.title, topic: input.topic, learner: input.learner, facts: input.facts },
+				});
 			await queue;
 			if (!signal.aborted && !l.scenes.length) throw new Error("No scene could be made");
 			const all = +((performance.now() - l.started) / 1000).toFixed(2);
@@ -340,7 +351,7 @@ export function createStoryService(deps: StoryDeps) {
 		}
 	}
 
-	function start(chatId: string, input: StoryInput): string {
+	function start(chatId: string, input: StoryInput, direct?: DirectWriter): string {
 		if (!deps.chats.getChat(chatId)) throw new Error("Unknown chat");
 		const id = `story_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
 		const meta: StoredStory = {
@@ -363,7 +374,7 @@ export function createStoryService(deps: StoryDeps) {
 			done: Promise.resolve(),
 		};
 		live.set(id, l);
-		l.done = run(l, input);
+		l.done = run(l, input, direct);
 		return id;
 	}
 
@@ -438,7 +449,7 @@ export function createStoryService(deps: StoryDeps) {
 			const to = m[1] && m[2] ? Math.min(Number(m[2]), bytes.length - 1) : bytes.length - 1;
 			if (from > to || from >= bytes.length)
 				return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${bytes.length}` } });
-			return new Response(bytes.subarray(from, to + 1), {
+			return new Response(bytes.subarray(from, to + 1) as BodyInit, {
 				status: 206,
 				headers: { ...headers, "Content-Range": `bytes ${from}-${to}/${bytes.length}`, "Content-Length": String(to - from + 1) },
 			});

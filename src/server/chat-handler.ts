@@ -782,7 +782,7 @@ export async function handleChatInput(
 		let pendingSideBudgetError: Error | undefined;
 		const agentOpts: AgentBuildOptions = {
 			exerciseBoard: true,
-			stories: storyToolHost(chatId),
+			stories: storyToolHost(chatId, engine.model.provider),
 			pluginContributions,
 			engine,
 			callPurpose,
@@ -935,6 +935,7 @@ export async function handleChatInput(
 			// LH_PROVIDER_EVENTS=1.
 			providerEventNote(chatId, "turn", `run start (base: ${agentMessages.length} messages)`);
 			const handle = runPiTurn({
+				directStory: constructed.state.tools.some((tool) => tool.name === "story") ? agentOpts.stories?.direct : undefined,
 				agent: constructed,
 				requestCycle,
 				// The next-turn SDK hook covers internal calls. The steering poll

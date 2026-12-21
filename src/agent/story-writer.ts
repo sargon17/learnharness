@@ -14,7 +14,8 @@ import type { PiEngine } from "./models.ts";
 import { streamSideAnswer } from "./side-chat.ts";
 
 let brief: string | undefined;
-const instructions = () => (brief ??= fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", "story-writer.md"), "utf-8"));
+export const storyWriterInstructions = () =>
+	(brief ??= fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", "story-writer.md"), "utf-8"));
 
 /** What the writer is asked: everything the tutor put in the tool call except why and action. */
 export interface StoryBrief {
@@ -41,11 +42,8 @@ export interface WriterCall {
 	onUsage: (usage: Usage) => void;
 }
 
-/** Streams the story. `onSay` fires once per scene as soon as its narration is complete, while the
- *  line is still being written; `onLine` fires with each finished line. */
-export async function writeStory(
-	call: WriterCall & { brief: StoryBrief; onSay: (say: string) => void; onLine: (line: string) => void },
-): Promise<void> {
+/** Both tool arguments and side answers arrive as cumulative text. */
+export function storyLines(call: { onSay: (say: string) => void; onLine: (line: string) => void }) {
 	let seen = "";
 	let line = "";
 	let early: string | undefined;
@@ -65,26 +63,40 @@ export async function writeStory(
 			}
 		}
 	};
+	return {
+		update(text: string) {
+			if (!text.startsWith(seen)) return;
+			take(text.slice(seen.length));
+			seen = text;
+		},
+		finish(text: string) {
+			if (!text.startsWith(seen)) throw Error("The story changed while streaming.");
+			take(text.slice(seen.length));
+			if (line.trim()) call.onLine(line);
+		},
+	};
+}
+
+/** Streams the story. `onSay` fires once per scene as soon as its narration is complete, while the
+ *  line is still being written; `onLine` fires with each finished line. */
+export async function writeStory(
+	call: WriterCall & { brief: StoryBrief; onSay: (say: string) => void; onLine: (line: string) => void },
+): Promise<void> {
+	const lines = storyLines(call);
 	const result = await streamSideAnswer({
 		engine: call.engine,
-		instructions: instructions(),
+		instructions: storyWriterInstructions(),
 		turns: [{ role: "user", text: briefText(call.brief) }],
 		signal: call.signal,
 		chatId: call.chatId,
 		runId: randomUUID(),
 		role: "storyWriter",
-		onText: (text) => {
-			if (!text.startsWith(seen)) return;
-			take(text.slice(seen.length));
-			seen = text;
-		},
+		onText: lines.update,
 	});
 	if (result.usage) call.onUsage(result.usage);
 	if (result.outcome === "error") throw new Error(result.errorMessage ?? "The model did not answer");
 	if (result.outcome === "aborted") return;
-	// A final line has no newline after it.
-	if (result.text.startsWith(seen)) take(result.text.slice(seen.length));
-	if (line.trim()) call.onLine(line);
+	lines.finish(result.text);
 }
 
 /** One scene that cannot be drawn is written again, only that scene. */
@@ -97,7 +109,7 @@ export async function repairScene(
 		`It cannot be drawn: ${call.bad.join("; ")}.\nOutput only this one scene, corrected, as one JSON line. Keep its narration.`;
 	const result = await streamSideAnswer({
 		engine: call.engine,
-		instructions: instructions(),
+		instructions: storyWriterInstructions(),
 		turns: [{ role: "user", text: ask }],
 		signal: call.signal,
 		chatId: call.chatId,

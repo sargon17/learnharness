@@ -26,6 +26,7 @@ import type { PluginToolContext } from "../core/plugins.ts";
 import { experienceTools } from "./tools/experience.ts";
 import { simulationTool } from "./tools/simulation.ts";
 import { exerciseBoardTool, boardInstructions } from "./tools/exercise-board.ts";
+import { storyWriterInstructions } from "./story-writer.ts";
 import { storyInstructions, storyTool, type StoryHost } from "./tools/story.ts";
 import { toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
 import type { SubscriptionRequestCycle } from "./subscription-request-cycle.ts";
@@ -387,7 +388,7 @@ function baseAgentOptions(
 	const systemPrompt = [
 		builtinPrompt,
 		...(boards ? [boardInstructions] : []),
-		...(stories ? [storyInstructions(stories.ready(), kind === "teacher")] : []),
+		...(stories ? [storyInstructions(stories.ready(), kind === "teacher", stories.direct ? storyWriterInstructions() : undefined)] : []),
 		...(contributions?.instructions ?? []),
 	].join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when

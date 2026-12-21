@@ -456,3 +456,70 @@ test("chapter repairs overlap in pairs while inherited scenes keep the correct s
 		["a", "a2", "b", "b2", "c", "c2"],
 	);
 });
+
+test("the tutor can publish a scene before finishing its tool call without invoking a writer", async () => {
+	const { directStory } = await import("../src/server/direct-story.ts");
+	const { storyTool } = await import("../src/agent/tools/story.ts");
+	const {
+		chat,
+		service,
+		input: { title, topic, why, action },
+	} = setup({ writer: { write: () => assert.fail("unexpected writer") } });
+	const direct = directStory(chat.id, service);
+	const head = { title, topic, why, action };
+	assert.equal(
+		direct.update("call", head, () => {}),
+		undefined,
+	);
+	const partial = { ...head, script: lines.slice(0, 2).join("\n") + "\n" };
+	const id = direct.update("call", partial, () => {})!;
+	assert.ok(id);
+	assert.equal(
+		direct.update("call", partial, () => {}),
+		id,
+	);
+	await until(() => service.get(id)?.scenes.length === 1);
+	assert.equal(service.get(id)?.status, "making");
+	const result = await storyTool({ ready: () => true, direct, start: () => assert.fail() }).execute("call", {
+		...head,
+		script: lines.join("\n"),
+	});
+	assert.deepEqual(result.details, { storyId: id });
+	direct.interrupt();
+	await service.settled(id);
+	assert.equal(service.get(id)?.status, "ready");
+	assert.equal(service.get(id)?.scenes.length, 3);
+});
+
+test("interrupted tutor calls release the story and report failure", async () => {
+	const { directStory } = await import("../src/server/direct-story.ts");
+	const {
+		chat,
+		service,
+		input: { title, topic, why, action },
+	} = setup();
+	const direct = directStory(chat.id, service);
+	const id = direct.update("call", { title, topic, why, action, script: plan }, () => {})!;
+	direct.interrupt();
+	await service.settled(id);
+	assert.equal(service.get(id)?.status, "failed");
+});
+
+test("closing the player stops the tutor draft without a second failure notification", async () => {
+	const { directStory } = await import("../src/server/direct-story.ts");
+	const {
+		chat,
+		service,
+		delivered,
+		input: { title, topic, why, action },
+	} = setup();
+	const direct = directStory(chat.id, service);
+	let aborted = 0;
+	const id = direct.update("c", { title, topic, why, action, script: plan }, () => aborted++)!;
+	service.outcome(id, { outcome: "closed", scene: 0 });
+	direct.interrupt();
+	await service.settled(id);
+	assert.equal(aborted, 1);
+	assert.equal(service.get(id)?.status, "stopped");
+	assert.equal(delivered.length, 1);
+});

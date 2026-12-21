@@ -150,3 +150,39 @@ test("while a story is open other results wait, and come with its outcome", asyn
 	await Promise.all([held, deliverJobResult(note("story-outcome", "outcome"))]);
 	assert.deepEqual(woken, [["handoff", "outcome"]]);
 });
+
+test("only direct tutor turns include the full script rules and accept a script", async () => {
+	const opts = { exerciseBoard: true, chatId: "chat_x", engine };
+	const host = { ready: () => true, start: () => assert.fail() };
+	const regular = createTeacherAgent(undefined, { ...opts, stories: host });
+	assert.doesNotMatch(regular.state.systemPrompt, /Output JSON Lines only/);
+	const faux = createFauxCore({});
+	const script = '{"plan":"explain caching"}';
+	const call = fauxAssistantMessage([fauxToolCall("story", { title: "T", topic: "q", why: "w", action: "open", script }, { id: "s1" })], {
+		stopReason: "toolUse",
+	});
+	faux.setResponses([call]);
+	let finished = false;
+	const agent = createTeacherAgent(undefined, {
+		...opts,
+		engine: { model: faux.getModel(), streamFn: faux.streamSimple, level: "off" },
+		stories: {
+			...host,
+			direct: {
+				update: () => undefined,
+				interrupt() {},
+				finish(id, args) {
+					assert.equal(id, "s1");
+					assert.equal(args.script, script);
+					finished = true;
+					return "story_x";
+				},
+			},
+		},
+	});
+	assert.match(agent.state.systemPrompt, /Output JSON Lines only/);
+	assert.doesNotMatch(agent.state.systemPrompt, /Do not write the script yourself/);
+	await agent.prompt("Explain it as a story.");
+	assert.ok(finished);
+	assert.equal(faux.state.callCount, 1);
+});

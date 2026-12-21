@@ -258,6 +258,9 @@ export function useExerciseWorkspace(chatId: string, messages: readonly LhMessag
 		}
 	}, [key, state]);
 
+	const latest = messages.at(-1);
+	const preview =
+		latest?.role === "assistant" ? (latest as { storyPreview?: { storyId: string; toolCallId: string } }).storyPreview : undefined;
 	const result = messages.findLast(
 		(m) =>
 			m.role === "toolResult" &&
@@ -265,16 +268,14 @@ export function useExerciseWorkspace(chatId: string, messages: readonly LhMessag
 			!m.isError,
 	);
 	useEffect(() => {
+		if (preview) {
+			if (state.seen !== preview.toolCallId) receiveStory(preview.storyId, preview.toolCallId);
+			return;
+		}
 		if (result?.role !== "toolResult" || state.seen === result.toolCallId) return;
 		if (result.toolName === "story") {
 			const { storyId } = (result.details ?? {}) as Partial<StoryToolDetails>;
-			if (typeof storyId !== "string" || fetching.current === result.toolCallId) return;
-			fetching.current = result.toolCallId;
-			void fetchStory(storyId).then(
-				(record) =>
-					record &&
-					dispatch({ event: { type: "story", action: { type: "receive", record }, id: result.toolCallId }, revision: crypto.randomUUID() }),
-			);
+			if (typeof storyId === "string") receiveStory(storyId, result.toolCallId);
 			return;
 		}
 		if (result.toolName === "experience") {
@@ -295,10 +296,22 @@ export function useExerciseWorkspace(chatId: string, messages: readonly LhMessag
 		}
 		if (!isBoardInput(result.details)) return;
 		dispatch({ event: { type: "receive", input: result.details, id: result.toolCallId }, revision: crypto.randomUUID() });
-	}, [result, state.seen]);
+	}, [result, state.seen, preview?.storyId, preview?.toolCallId]);
 
 	// The tutor is told how the learner left a story, once.
 	const fetching = useRef<string | undefined>(undefined);
+	function receiveStory(storyId: string, toolCallId: string) {
+		if (fetching.current === toolCallId) return;
+		fetching.current = toolCallId;
+		void fetchStory(storyId)
+			.then((record) => {
+				if (record && fetching.current === toolCallId)
+					dispatch({ event: { type: "story", action: { type: "receive", record }, id: toolCallId }, revision: crypto.randomUUID() });
+			})
+			.catch(() => {
+				if (fetching.current === toolCallId) fetching.current = undefined;
+			});
+	}
 	const telling = useRef<string | undefined>(undefined);
 	useEffect(() => {
 		const { story } = state;

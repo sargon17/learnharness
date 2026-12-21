@@ -17,20 +17,39 @@ export const storyInput = Type.Object(
 	{ additionalProperties: false },
 );
 
+export const directStoryInput = Type.Object(
+	{
+		title: storyInput.properties.title,
+		topic: storyInput.properties.topic,
+		why: storyInput.properties.why,
+		action: storyInput.properties.action,
+		script: Type.String({ minLength: 1, description: "Write last. JSON Lines containing the plan and all scenes, separated by newlines." }),
+	},
+	{ additionalProperties: false },
+);
+export type DirectStoryInput = Static<typeof directStoryInput>;
+
+export interface DirectStory {
+	update(id: string, args: Record<string, unknown>, abort: () => void): string | undefined;
+	finish(id: string, input: DirectStoryInput): string;
+	interrupt(): void;
+}
+
 /** What the tool needs from the server. */
 export interface StoryHost {
+	direct?: DirectStory;
 	/** The voice is downloaded: a story can be made. */
 	ready: () => boolean;
 	/** Starts making the story; returns its id at once. */
 	start: (input: Static<typeof storyInput>) => string;
 }
 
-export function storyTool(host: StoryHost): AgentTool<typeof storyInput> {
+export function storyTool(host: StoryHost): AgentTool<typeof storyInput | typeof directStoryInput> {
 	return {
 		name: "story",
 		label: "Story",
 		executionMode: "sequential",
-		parameters: storyInput,
+		parameters: host.direct ? directStoryInput : storyInput,
 		description:
 			"Make a narrated, drawn story that explains one topic, played in the right panel. It is written, checked and voiced scene by scene while the learner already watches. Use open when the learner asked for a story, suggest when it is your own idea: the panel then offers Play and Skip. The call returns at once and your turn ends; you are woken when the learner has finished, closed or skipped it.",
 		async execute(_id, input) {
@@ -48,7 +67,8 @@ export function storyTool(host: StoryHost): AgentTool<typeof storyInput> {
 					details,
 				};
 			}
-			const details: StoryToolDetails = { storyId: host.start(input) };
+			const storyId = "script" in input ? host.direct!.finish(_id, input) : host.start(input);
+			const details: StoryToolDetails = { storyId };
 			return {
 				content: [
 					{
@@ -64,7 +84,7 @@ export function storyTool(host: StoryHost): AgentTool<typeof storyInput> {
 }
 
 /** When a story helps and how to fill the fields. Only the teacher offers one unasked, and only with the voice downloaded. */
-export function storyInstructions(ready: boolean, offers: boolean): string {
+export function storyInstructions(ready: boolean, offers: boolean, writer?: string): string {
 	const asked =
 		"When the learner asks for a story or an explanation as a story, call story with action open, also before you know their level. Never write the story into the chat instead. If the result says the voice has to be downloaded, say so in one sentence and go on teaching.";
 	if (!ready) return `# Stories\n\n${asked}`;
@@ -74,7 +94,7 @@ A story is a narrated, drawn explanation of one topic, with a voice, in the righ
 
 ${asked} ${offers ? "When it is your own idea, use action suggest, at most once for a topic, and respect a skip." : "Do not offer one yourself at this stage."}
 
-Fields: title is short. topic is the one question the story answers. why is one line to the learner on why it helps now. learner says what this learner already knows and where they struggle, so the writer starts at the right place. facts holds only what you researched or what is newer than your training, with sources. Do not write the script yourself.
+Fields: title is short. topic is the one question the story answers. why is one line to the learner on why it helps now. ${writer ? `Write the script yourself using this conversation. Put action before script. Write script last, as one JSON Lines string following the rules below. These rules apply only inside the story tool's script field.\n\n${writer}\n\nEnd of script rules.` : "learner says what this learner already knows and where they struggle, so the writer starts at the right place. facts holds only what you researched or what is newer than your training, with sources. Do not write the script yourself."}
 
 Say one sentence before the call, such as that you are making a short story about it. The call ends your turn. When you are woken with how it ended, continue with one question about what was shown, not a recap. If the learner typed during the story, you see the script up to the scene they were at.`;
 }

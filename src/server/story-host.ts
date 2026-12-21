@@ -1,4 +1,5 @@
 /** The composition of stories: the voice, its downloaded files, the service, and the wiring into the wake pipeline. */
+import { directStory } from "./direct-story.ts";
 import path from "node:path";
 import { resolveStoryWriterSpec } from "../core/settings-resolution.ts";
 import { piEngineForSpec } from "../agent/models.ts";
@@ -58,9 +59,13 @@ export const stories: StoryService = new Proxy({} as StoryService, { get: (_, ke
 export const storyVoiceFiles = () => host().files;
 
 /** The `story` tool's host for one chat; undefined where the build has no voice program. */
-export function storyToolHost(chatId: string): StoryHost | undefined {
+export function storyToolHost(chatId: string, provider?: string): StoryHost | undefined {
 	if (!storyVoiceDir()) return undefined;
 	return {
+		direct:
+			provider === "chatgpt" && host().files.ready() && !stores.settingsStore.readSettings()?.agent?.models?.storyWriter
+				? directStory(chatId, host().stories)
+				: undefined,
 		ready: () => host().files.ready(),
 		start: (input) => host().stories.start(chatId, input),
 	};
