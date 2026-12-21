@@ -683,6 +683,27 @@ body {
 [data-streamdown="code-block"] :is(pre, code) {
 	font-variant-ligatures: var(--lh-code-ligatures, none);
 }
+/* Prism tokens in both Streamdown spans and story SVG text. */
+:root,
+.dark {
+	--lh-syntax-comment: #a4acb9;
+	--lh-syntax-keyword: #d3a6ff;
+	--lh-syntax-string: #9bd6a3;
+	--lh-syntax-number: #ffba83;
+	--lh-syntax-function: #87c8ff;
+	--lh-syntax-operator: #83d8d1;
+}
+.light {
+	--lh-syntax-comment: #596372;
+	--lh-syntax-keyword: #762dad;
+	--lh-syntax-string: #216333;
+	--lh-syntax-number: #944206;
+	--lh-syntax-function: #00529c;
+	--lh-syntax-operator: #096664;
+}
+[data-streamdown="code-block-body"] span {
+	color: var(--sdm-c, inherit);
+}
 /* Inline code shares only the block surface, keeping its inline geometry. */
 [data-streamdown="inline-code"],
 [data-streamdown="code-block"] {

@@ -73,6 +73,7 @@ export const routes: readonly RouteEntry[] = [
 	route("/api/stories/[id]/events", () => import("../../app/api/stories/[id]/events/route.ts")),
 	route("/api/stories/[id]/outcome", () => import("../../app/api/stories/[id]/outcome/route.ts")),
 	route("/api/stories/[id]", () => import("../../app/api/stories/[id]/route.ts")),
+	route("/api/story-logo", () => import("../../app/api/story-logo/route.ts")),
 	route("/api/story-voice", () => import("../../app/api/story-voice/route.ts")),
 	route("/api/subscriptions/browser", () => import("../../app/api/subscriptions/browser/route.ts")),
 	route("/api/subscriptions", () => import("../../app/api/subscriptions/route.ts")),

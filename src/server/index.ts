@@ -75,3 +75,4 @@ export { claudeCodeInstallationResponse } from "./claude-code.ts";
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 export { stories, storyVoiceFiles } from "./story-host.ts";
+export { storyLogo } from "./story-logos.ts";

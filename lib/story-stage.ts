@@ -2,6 +2,7 @@
  *  (parts.js and stage.js): nine ready-made parts, and moves that fire when a marked word is spoken.
  *  One stage belongs to one player; nothing here is global, and every element id carries the stage's own prefix. */
 import type { PlayableScene, StoryScene, StoryWord } from "@/src/core";
+import { codeTrace, type TracedCode } from "./story-code-trace";
 import { describePlot, drawPlot, type StagePlot } from "./story-plot";
 import { storyIcons as icons } from "./story-icons";
 
@@ -16,8 +17,14 @@ export interface StoryPalette {
 }
 /** Where the picture goes: `insert("cam", html)` adds a stage, any other name is an element id. */
 export interface StageHost {
+	highlight?(id: string, language: string): void;
 	insert(into: string, html: string): void;
-	el(id: string): { style: CSSStyleDeclaration; setAttribute(name: string, value: string): void; firstElementChild: Element | null } | null;
+	el(id: string): {
+		textContent?: string | null;
+		style: CSSStyleDeclaration;
+		setAttribute(name: string, value: string): void;
+		firstElementChild: Element | null;
+	} | null;
 }
 
 const L = 100,
@@ -121,8 +128,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 	let stage: any; // what is on screen now, and what happened to it so far
 	let duration = 0;
 
-	const heading = (s: string, isPlot = false) =>
-		`<text x="${L}" y="150" font-size="${isPlot ? 53 : 40}" style="fill:var(--story-muted)" font-weight="500">${esc(s)}</text>`;
+	const heading = (s: string, large = false) =>
+		`<text x="${L}" y="150" font-size="${large ? 53 : 40}" style="fill:var(--story-muted)" font-weight="500">${esc(s)}</text>`;
 	const into = (name: string, html: string) => host.insert(name, html);
 
 	function drawStage(scene: StoryScene, i: number, acts: any[], here: number) {
@@ -132,6 +139,9 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 		const lasts = Boolean(scene.hidden),
 			hidden = new Set<string>(scene.hidden),
 			id = (name: string) => `${uid}s${i}.${name}`;
+		const code = parts.find((p) => p.kind === "code" && p.trace !== undefined) as TracedCode | undefined;
+		const trace = code && codeTrace(code, id, host);
+		const stationary = plot || trace;
 		// A later show can restore a line that was visible before its first hide.
 		for (const { act, to } of acts) {
 			if (act === "show" && (!plot || acts.find((a) => a.to === to && a.act !== "focus")?.act === "show")) hidden.add(to);
@@ -159,6 +169,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 				i,
 				id,
 				plot,
+				trace,
 				lasts,
 				hidden,
 				leaves,
@@ -213,8 +224,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			paint(`${name}.edge`, "edge", target, name.split(".")[0]!, frame(w, h));
 		const line = (d: string, width = 6) =>
 			`<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-		const icon = (name: string, x: number, y: number, size: number) =>
-			`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 24).toFixed(3)})" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</g>`;
+		const icon = (label: unknown, name: string, x: number, y: number, size: number) =>
+			`<g data-story-logo="${esc(label)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 24).toFixed(3)})"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</g></g>`;
 		const all = (target: string, value: unknown) => [
 			String(value),
 			...acts.filter((a) => a.act === "change" && a.to === target).map((a) => a.value),
@@ -234,10 +245,11 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			room = 1e4,
 			name = target,
 			first = text(x, y, s, size, more),
+			badge?: (value: unknown) => string,
 		) => {
-			wordsOf[name] = { n: 0, x, y, size, more, room, em: /class="m"/.test(more) ? MONO : BOLD };
+			wordsOf[name] = { n: 0, x, y, size, more, room, badge, em: /class="m"/.test(more) ? MONO : BOLD };
 			base[id(name + "~0")] = { x: 0, y: 0, o: 1 };
-			return paint(name + "~", role, target, part, `<g id="${id(name + "~0")}">${first}</g>`, extra);
+			return paint(name + "~", role, target, part, `<g id="${id(name + "~0")}">${badge?.(s) ?? ""}${first}</g>`, extra);
 		};
 		// A dot that runs along a line and arrives when the thing at its end is explained.
 		const runner = (name: string, points: number[][], part: string, target: string | null) => {
@@ -358,7 +370,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 						),
 				};
 			},
-			code({ id: p, lines }) {
+			code({ id: p, lines, language }) {
+				if (trace) return trace.draw(W, esc);
 				const size = fit(42 * k1, longest(lines.flatMap((l: string, k: number) => all(`${p}.l${k}`, l))), W - 84, MONO),
 					step = size * 1.75,
 					h = lines.length * step + 48;
@@ -380,7 +393,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 											step * 0.5 + size * 0.34,
 											l,
 											size,
-											mono,
+											mono + (language ? " data-source" : ""),
 											{},
 											/^\s*(--|#|\/\/)/.test(l) ? "soft" : "on",
 											W - 84,
@@ -497,7 +510,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 										"on",
 										to,
 										p,
-										(icons[sign] ? icon(sign, 28, head / 2 - sign2 / 2, sign2) : "") +
+										(icons[sign] ? icon(title, sign, 28, head / 2 - sign2 / 2, sign2) : "") +
 											text(from, head / 2 + size2 * 0.35, title, size2, bold),
 									) +
 									points
@@ -796,34 +809,30 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 									run = letters(n) * size * SANS;
 								// One node in a row: icon and name side by side. Several: icon above the name.
 								const from = (w - run - s - 26) / 2;
+								const badge = sign
+									? (value: unknown) => icon(value, n.icon, alone ? from : w / 2 - s / 2, alone ? h / 2 - s / 2 : 26 * k1, s)
+									: undefined;
+								const beside = alone && sign;
 								return group(
 									to,
 									x,
 									y,
 									paint(`${to}.card`, "card", to, p, box(0, 0, w, h, 20)) +
-										(sign
-											? paint(
-													`${to}.icon`,
-													"on",
-													to,
-													p,
-													alone ? icon(n.icon, from, h / 2 - s / 2, s) : icon(n.icon, w / 2 - s / 2, 26 * k1, s),
-												)
-											: "") +
-										(alone && sign
-											? word(to, p, from + s + 26, h / 2 + size * 0.35, n.text, size, 'font-weight="550"', {}, "on", w - from - s - 26 - 18)
-											: word(
-													to,
-													p,
-													w / 2,
-													alone || !signs ? h / 2 + size * 0.35 : h - 34 * k1,
-													n.text,
-													size,
-													mid + ' font-weight="550"',
-													{},
-													"on",
-													w - 24,
-												)),
+										word(
+											to,
+											p,
+											beside ? from + s + 26 : w / 2,
+											alone || !signs ? h / 2 + size * 0.35 : h - 34 * k1,
+											n.text,
+											size,
+											(beside ? "" : mid + " ") + 'font-weight="550"',
+											{},
+											"on",
+											beside ? w - from - s - 26 - 18 : w - 24,
+											to,
+											undefined,
+											badge,
+										),
 									to,
 								);
 							})
@@ -847,8 +856,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			.map((d, k) => {
 				const part = group(d.p.id, 0, 0, d.svg, d.p.id),
 					stack = id(`at${k}`);
-				base[stack] = { x: L + (W - W * s) / 2, y: y + (i && !plot ? 26 : 0), s, o: i ? 0 : 1 };
-				if (i) moves.push([plot ? here : here - 0.2 + k * 0.07, stack, { y, o: 1 }, plot ? 0.1 : 0.4, "out"]);
+				base[stack] = { x: L + (W - W * s) / 2, y: y + (i && !stationary ? 26 : 0), s, o: i ? 0 : 1 };
+				if (i) moves.push([stationary ? here : here - 0.2 + k * 0.07, stack, { y, o: 1 }, stationary ? 0.1 : 0.4, "out"]);
 				y += (d.h + GAP) * s;
 				return `<g id="${stack}">${part}</g>`;
 			})
@@ -857,11 +866,11 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 		base[id("all")] = { o: i ? 0 : 1 };
 		if (i)
 			moves.push(
-				[plot ? here : here - 0.38, stages.at(-2).id("all"), { o: 0 }, 0.16, "line"],
-				[plot ? here : here - 0.2, id("all"), { o: 1 }, 0.1, "line"],
+				[stationary ? here : here - 0.38, stages.at(-2).id("all"), { o: 0 }, 0.16, "line"],
+				[stationary ? here : here - 0.2, id("all"), { o: 1 }, 0.1, "line"],
 			);
 		base[id("title0")] = { o: 1 };
-		return `<g id="${id("all")}"${plot && i ? ' style="opacity:0"' : ""}><g id="${id("title0")}">${heading(scene.title, Boolean(plot))}</g>${svg}</g>`;
+		return `<g id="${id("all")}"${stationary && i ? ' style="opacity:0"' : ""}><g id="${id("title0")}">${heading(scene.title, Boolean(stationary))}</g>${svg}</g>`;
 	}
 
 	// Draws a scene and puts what happens in it into "moves". The page must already have everything before it.
@@ -877,20 +886,34 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 		if (!stage) return; // the first scene must bring a stage
 		const { id, lasts, hidden, leaves, words: wordsOf, runs, links, bars, counts, shown, last } = stage;
 
+		if (scene.parts) {
+			stage.languages = new Map<string, string>();
+			for (const part of scene.parts) {
+				if (part.kind !== "code" || typeof part.language !== "string" || !part.language) continue;
+				stage.languages.set(part.id, part.language);
+				host.highlight?.(id(part.id), part.language);
+			}
+		}
+
+		const stationary = stage.plot || stage.trace;
 		if (!scene.parts && scene.title !== stage.title) {
 			const old = id("title" + stage.titles++),
 				now = id("title" + stage.titles);
 			into(
 				id("all"),
-				`<g id="${now}"${stage.plot ? ' style="opacity:0"' : ""}>${heading((stage.title = scene.title), Boolean(stage.plot))}</g>`,
+				`<g id="${now}"${stationary ? ' style="opacity:0"' : ""}>${heading((stage.title = scene.title), Boolean(stationary))}</g>`,
 			);
 			base[now] = { o: 0 };
 			moves.push(
-				[stage.plot ? here : here - 0.2, old, { o: 0 }, 0.15, "line"],
-				[stage.plot ? here : here - 0.05, now, { o: 1 }, 0.2, "line"],
+				[stationary ? here : here - 0.2, old, { o: 0 }, 0.15, "line"],
+				[stationary ? here : here - 0.05, now, { o: 1 }, 0.2, "line"],
 			);
 		}
 
+		if (stage.trace) {
+			stage.trace.append(acts);
+			return;
+		}
 		const plot: StagePlot | undefined = stage.plot;
 		const show = (to: string, t: number) => {
 			if (!hidden.delete(to) || !base[id(to)]) return;
@@ -911,6 +934,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 				old = id(`${name}~${w.n++}`),
 				now = id(`${name}~${w.n}`);
 			into(id(wordsOf[name] ? name + "~" : name), `<g id="${now}">${inside}</g>`);
+			const language = stage.languages.get(name.split(".")[0]);
+			if (language) host.highlight?.(now, language);
 			base[now] = { x: 0, y: wordsOf[name] ? 16 : 0, o: 0 };
 			moves.push(
 				[t - 0.05, old, wordsOf[name] ? { o: 0, y: -16 } : { o: 0 }, 0.2, "line"],
@@ -919,10 +944,10 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 		};
 		const rewrite = (name: string, value: unknown, t: number) => {
 			if (!wordsOf[name]) return;
-			const { x, y, size, more, room, em } = wordsOf[name];
+			const { x, y, size, more, room, em, badge } = wordsOf[name];
 			version(
 				name,
-				`<text x="${x}" y="${y}" font-size="${fit(size, String(value).length, room, em).toFixed(1)}" ${more}>${esc(value)}</text>`,
+				`${badge?.(value) ?? ""}<text x="${x}" y="${y}" font-size="${fit(size, String(value).length, room, em).toFixed(1)}" ${more}>${esc(value)}</text>`,
 				t,
 			);
 		};
@@ -1164,6 +1189,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 	/** Puts the picture at second `t` on screen. */
 	function render(t: number, palette: StoryPalette, jump = false) {
 		if (!scenes.length) return;
+		stages.findLast(({ i }) => scenes[i]!.start <= t)?.trace?.render(t);
 		const all = state(t, jump),
 			{ roles, dark, onError } = rolesOf(palette);
 		for (const [id, v] of Object.entries<any>(all)) {
@@ -1180,6 +1206,10 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			const v = all[name],
 				[rest, back, lit, bad] = roles[role]!,
 				own = role === "on" || role === "soft" ? v.k : 0;
+			if (role === "on" || role === "soft") {
+				const active = v.k > 0 || v.d > 0 ? "true" : "false";
+				set(name, "emphasis", active, (el) => el.setAttribute("data-emphasis", active));
+			}
 			if (role === "plotFocus") {
 				const visibility = v.f > 0 ? "visible" : "hidden";
 				set(name, "visibility", visibility, (el) => (el.style.visibility = visibility));
@@ -1195,6 +1225,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 	/** Describes the geometry present at this time, including explicitly shown segments. */
 	function description(t: number) {
 		const current = stages.findLast(({ i }) => scenes[i]!.start <= t);
+		if (current?.trace) return current.trace.description(t) as string;
 		const plot: StagePlot | undefined = current?.plot;
 		if (!plot) return undefined;
 		const step = steps.findLastIndex(({ at }) => at <= t);

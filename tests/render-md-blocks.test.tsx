@@ -60,7 +60,7 @@ describe("md-blocks — code", () => {
 		const html = render("```js\nconst x = 1;\n```");
 		assert.ok(html.includes('data-testid="md-code"'), "the md-blocks wrapper mounts");
 		assert.ok(html.includes('data-streamdown="code-block"'), "the delegated CodeBlock path is kept");
-		assert.ok(html.includes('data-streamdown="code-block-body"'), "shiki body renders");
+		assert.ok(html.includes('data-streamdown="code-block-body"'), "code block body renders");
 		assert.match(html, /aria-label="Copy code"/, "the corner copy affordance is present");
 		// NAMED group (group/md) — the message container is also a `group`,
 		// and an unnamed group-hover would light every corner in the message at
