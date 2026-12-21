@@ -1,3 +1,4 @@
+import { streamCodexStory } from "./codex-story.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -32,7 +33,11 @@ export function decodeReply(raw: string, names: string[]) {
 	return { type: "toolCall" as const, id: randomUUID(), name: reply.tool, arguments: args };
 }
 
-const stream: StreamFunction<Api, SimpleStreamOptions> = (model, context, options) => {
+type CodexStream = StreamFunction<Api, SimpleStreamOptions>;
+const stream: CodexStream = (...args) => runCodex(false, ...args);
+export const codexStoryStream: CodexStream = (...args) => runCodex(true, ...args);
+
+function runCodex(story: boolean, ...[model, context, options]: Parameters<CodexStream>) {
 	const events = createAssistantMessageEventStream();
 	const message: AssistantMessage = {
 		role: "assistant",
@@ -59,6 +64,29 @@ const stream: StreamFunction<Api, SimpleStreamOptions> = (model, context, option
 		const names = tools.map((t) => t.name);
 		const cwd = await mkdtemp(join(tmpdir(), "lh-codex-"));
 		try {
+			if (story) {
+				const block = { type: "text" as const, text: "" };
+				message.content.push(block);
+				const entry = { contentIndex: 0, partial: message };
+				events.push({ ...entry, type: "text_start" });
+				await streamCodexStory({
+					binary,
+					cwd,
+					instructions: systemPrompt,
+					input: userContent.map((b) => (b.type === "text" ? b.text : "")).join("\n\n"),
+					effort: options?.reasoning ?? "medium",
+					signal: options?.signal,
+					usage: message.usage,
+					onText(delta) {
+						block.text += delta;
+						events.push({ ...entry, type: "text_delta", delta });
+					},
+				});
+				message.stopReason = "stop";
+				events.push({ ...entry, type: "text_end", content: block.text });
+				events.push({ type: "done", message, reason: "stop" });
+				return;
+			}
 			const schema = {
 				type: "object",
 				properties: { text: { type: "string" }, tool: { type: "string", enum: ["", ...names] }, args: { type: "string" } },
@@ -163,7 +191,7 @@ const stream: StreamFunction<Api, SimpleStreamOptions> = (model, context, option
 		})
 		.finally(() => events.end());
 	return events;
-};
+}
 
 export function codexProvider() {
 	return createProvider({

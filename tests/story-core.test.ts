@@ -190,3 +190,20 @@ test("the tutor's texts carry the script up to the scene", () => {
 	assert.match(outcomeText("Caches", "skipped", scenes, 0), /did not watch/);
 	assert.match(failureText("Caches", "the model stopped"), /could not be made: the model stopped/);
 });
+
+test("repair absent narration and unusable moves, keep valid targets and moves", () => {
+	const check = (patch: object) => checkScene(JSON.stringify({ ...first(), ...patch }));
+	for (const say of [null, undefined, "", "{a} ", 1]) assert.ok(check({ say, moves: [] }).bad.length);
+	for (const moves of [null, {}, [null], [[]], ["bad"], [[1, "show", "t"]]]) assert.ok(check({ moves }).bad.length);
+	const result = check({ moves: [null, {}, ["server", "focus", "t"]], hidden: ["t.r0", "t.r999", "f.r0", "t.r0c2", "f.client"] });
+	assert.deepEqual(result.bad, []);
+	assert.deepEqual(result.scene.moves, [["server", "focus", "t"]]);
+	assert.deepEqual(result.scene.hidden, ["t.r0", "f.client"]);
+});
+
+test("only user IDs change pronunciation and their caption mark stays intact", () => {
+	const words = parseSay("User {id}42. Wait 42 seconds. User 56.");
+	assert.deepEqual(words[1], { mark: "id", text: "42.", speak: "four two." });
+	assert.equal(words[3]!.speak, "forty two");
+	assert.equal(words[6]!.speak, "five six.");
+});

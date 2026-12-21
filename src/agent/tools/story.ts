@@ -17,20 +17,39 @@ export const storyInput = Type.Object(
 	{ additionalProperties: false },
 );
 
+export const directStoryInput = Type.Object(
+	{
+		title: storyInput.properties.title,
+		topic: storyInput.properties.topic,
+		why: storyInput.properties.why,
+		action: storyInput.properties.action,
+		script: Type.String({ minLength: 1, description: "Write last. JSON Lines containing the plan and all scenes, separated by newlines." }),
+	},
+	{ additionalProperties: false },
+);
+export type DirectStoryInput = Static<typeof directStoryInput>;
+
+export interface DirectStory {
+	update(id: string, args: Record<string, unknown>, abort: () => void): string | undefined;
+	finish(id: string, input: DirectStoryInput): string;
+	interrupt(): void;
+}
+
 /** What the tool needs from the server. */
 export interface StoryHost {
+	direct?: DirectStory;
 	/** The voice is downloaded: a story can be made. */
 	ready: () => boolean;
 	/** Starts making the story; returns its id at once. */
 	start: (input: Static<typeof storyInput>) => string;
 }
 
-export function storyTool(host: StoryHost): AgentTool<typeof storyInput> {
+export function storyTool(host: StoryHost): AgentTool<typeof storyInput | typeof directStoryInput> {
 	return {
 		name: "story",
 		label: "Story",
 		executionMode: "sequential",
-		parameters: storyInput,
+		parameters: host.direct ? directStoryInput : storyInput,
 		description:
 			"Make a narrated, drawn story that explains one topic, played in the right panel. It is written, checked and voiced scene by scene while the learner already watches. Use open when the learner asked for a story, suggest when it is your own idea: the panel then offers Play and Skip. The call returns at once and your turn ends; you are woken when the learner has finished, closed or skipped it.",
 		async execute(_id, input) {
@@ -48,7 +67,8 @@ export function storyTool(host: StoryHost): AgentTool<typeof storyInput> {
 					details,
 				};
 			}
-			const details: StoryToolDetails = { storyId: host.start(input) };
+			const storyId = "script" in input ? host.direct!.finish(_id, input) : host.start(input);
+			const details: StoryToolDetails = { storyId };
 			return {
 				content: [
 					{
@@ -64,10 +84,15 @@ export function storyTool(host: StoryHost): AgentTool<typeof storyInput> {
 }
 
 /** When a story helps and how to fill the fields. Only the teacher offers one unasked, and only with the voice downloaded. */
-export function storyInstructions(ready: boolean, offers: boolean): string {
+export function storyInstructions(ready: boolean, offers: boolean, direct = false): string {
 	const asked =
 		"When the learner asks for a story or an explanation as a story, call story with action open, also before you know their level. Never write the story into the chat instead. If the result says the voice has to be downloaded, say so in one sentence and go on teaching.";
 	if (!ready) return `# Stories\n\n${asked}`;
+	if (direct)
+		return `# Stories
+
+For requested narrated visual explanations, use story with action open, even before you know the learner's level. ${offers ? "You may suggest a story for a process best seen in motion. Use action suggest once per topic and respect a skip." : "Do not offer one yourself at this stage."}
+Before writing a story, call story_guide only if the story guide is absent from this request. Say one sentence before story. The call ends your turn. On wake ask one question about what was shown. Respect what the learner skipped.`;
 	return `# Stories
 
 A story is a narrated, drawn explanation of one topic, with a voice, in the right panel. It helps when the learner is new to a topic that is a process, a mechanism or a chain of reasons, and seeing it unfold would teach faster than reading. It does not help for a quick fact, a drill, or something the learner knows.
@@ -78,3 +103,13 @@ Fields: title is short. topic is the one question the story answers. why is one 
 
 Say one sentence before the call, such as that you are making a short story about it. The call ends your turn. When you are woken with how it ended, continue with one question about what was shown, not a recap. If the learner typed during the story, you see the script up to the scene they were at.`;
 }
+
+export const storyGuideTool: AgentTool = {
+	name: "story_guide",
+	label: "Story guide",
+	description: "Load the story format for an indirect request or suggestion. Skip when the guide is already supplied.",
+	parameters: Type.Object({}, { additionalProperties: false }),
+	async execute() {
+		return { content: [{ type: "text", text: "Story guide loaded for this request." }], details: null };
+	},
+};

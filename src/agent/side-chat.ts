@@ -18,6 +18,7 @@
  * after the shared appendix; neither side-specific fragment is editable.
  */
 
+import { CODEX, codexStoryStream } from "./codex-cli.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -126,7 +127,8 @@ export async function streamSideAnswer(opts: {
 	// which a side question must never do.
 	const sessionId = opts.chatId && opts.engine.model.provider !== CLAUDE_CODE_PROVIDER ? opts.chatId : undefined;
 	try {
-		const stream = backgroundCaptureStream(opts.engine.streamFn, capture)(
+		const writer = opts.role === "storyWriter" && opts.onText && opts.engine.model.provider === CODEX;
+		const stream = backgroundCaptureStream(writer ? codexStoryStream : opts.engine.streamFn, capture)(
 			opts.engine.model,
 			normalizeContext({ systemPrompt: opts.instructions, messages, tools: [] }),
 			{

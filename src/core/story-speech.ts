@@ -58,6 +58,10 @@ export function parseSay(say: string): SpokenWord[] {
 			const [, mark, text] = raw.match(/^(?:\{(\w+)\})?(.+)$/)!;
 			return { mark, text: text!, speak: aloud(text!) };
 		});
+	// Speak two-digit user IDs digit by digit. Keep quantities and captions intact.
+	words.forEach((word, i) => {
+		if (words[i - 1]?.text.toLowerCase() === "user" && /^\d{2}[.!?,;:]?$/.test(word.text)) word.speak = word.text.replace(/^\d{2}/, digits);
+	});
 	// The voice swallows one-word sentences, so they are said as part of the one before.
 	words.forEach((w, i) => {
 		if (i > 1 && ends(w) && ends(words[i - 1]!)) words[i - 1]!.speak = words[i - 1]!.speak.replace(/[.?!]$/, ",");

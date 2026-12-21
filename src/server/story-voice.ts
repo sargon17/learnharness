@@ -25,6 +25,7 @@ export interface SpokenScene {
 	words: WordTime[] | null;
 }
 export interface Voice {
+	warm?(): void;
 	/** Speaks the words into `file` (WAV). Rejects when aborted before the helper took it.
 	 *  `first` goes ahead of everything that waits: a scene spoken again is the one the learner needs next. */
 	speak(words: string[], file: string, signal?: AbortSignal, first?: boolean): Promise<SpokenScene>;
@@ -147,6 +148,12 @@ export function createVoice(options: VoiceOptions): Voice {
 
 	process.once("exit", () => proc?.kill());
 	return {
+		warm() {
+			if (proc) return;
+			start();
+			// A cancelled writer may never enqueue audio. Retire the unused helper too.
+			void ready?.then(next, () => {});
+		},
 		async speak(words, file, signal, first) {
 			const id = String(++count);
 			const reply = await ask({ id, words, file }, signal, first);

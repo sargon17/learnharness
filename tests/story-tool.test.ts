@@ -150,3 +150,95 @@ test("while a story is open other results wait, and come with its outcome", asyn
 	await Promise.all([held, deliverJobResult(note("story-outcome", "outcome"))]);
 	assert.deepEqual(woken, [["handoff", "outcome"]]);
 });
+
+test("direct tutors discover the guide and accept a script in one call", async () => {
+	const opts = { exerciseBoard: true, chatId: "chat_x", engine };
+	const host = { ready: () => true, start: () => assert.fail() };
+	const regular = createTeacherAgent(undefined, { ...opts, stories: host });
+	assert.doesNotMatch(regular.state.systemPrompt, /Output JSON Lines only/);
+	const faux = createFauxCore({});
+	const script = '{"plan":"explain caching"}';
+	const call = fauxAssistantMessage([fauxToolCall("story", { title: "T", topic: "q", why: "w", action: "open", script }, { id: "s1" })], {
+		stopReason: "toolUse",
+	});
+	faux.setResponses([call]);
+	let finished = false;
+	const agent = createTeacherAgent(undefined, {
+		...opts,
+		engine: { model: faux.getModel(), streamFn: faux.streamSimple, level: "off" },
+		stories: {
+			...host,
+			direct: {
+				update: () => undefined,
+				interrupt() {},
+				finish(id, args) {
+					assert.equal(id, "s1");
+					assert.equal(args.script, script);
+					finished = true;
+					return "story_x";
+				},
+			},
+		},
+	});
+	assert.doesNotMatch(agent.state.systemPrompt, /First scene of a chapter/);
+	assert.ok(names(agent).includes("story_guide"));
+	assert.ok(!names(regular).includes("story_guide"));
+	assert.doesNotMatch(agent.state.systemPrompt, /Do not write the script yourself/);
+	await agent.prompt("Explain it as a story.");
+	assert.ok(finished);
+	assert.equal(faux.state.callCount, 1);
+});
+
+test("the guide is request-only for explicit stories, or after successful discovery", async () => {
+	const { storyRequestMessages } = await import("../src/agent/story-request.ts");
+	const hasGuide = (...messages: any[]) =>
+		storyRequestMessages(messages).some((m) => m.role === "system" && String(m.content).includes("First scene of a chapter"));
+	const user = (text: string) => ({ role: "user", content: text, timestamp: 1 });
+	for (const text of [
+		"Explain it as a story.",
+		"Please open a narrated visual story now using the story tool.",
+		"Tell me a story about caching.",
+		"Another story please",
+	])
+		assert.ok(hasGuide(user(text)), text);
+	for (const text of [
+		"Write a user story",
+		"Show me how that plays out",
+		"What did the story mean?",
+		"Explain the first scene in the story",
+		"Don't tell a story",
+		"No story, just text.",
+	])
+		assert.ok(!hasGuide(user(text)), text);
+	const indirect = user("Can you bring that to life?");
+	const lookup = { role: "toolResult", toolCallId: "lookup", toolName: "story_guide", isError: false, content: [], timestamp: 2 };
+	assert.ok(hasGuide(indirect, lookup));
+	assert.ok(!hasGuide(indirect, { ...lookup, isError: true }));
+	assert.ok(!hasGuide(indirect, lookup, user("What was the first scene?")));
+	assert.ok(!hasGuide(indirect, lookup, { role: "custom", customType: "story-outcome", content: "Skipped", timestamp: 3 }));
+});
+
+test("successful story scripts stay in the record and only the watched narration reaches later turns", () => {
+	const script = "raw drawings and unseen narration";
+	const assistant = fauxAssistantMessage(
+		[fauxToolCall("story", { title: "Cache", script }, { id: "s" }), fauxToolCall("other", { script: "other data" }, { id: "o" })],
+		{ stopReason: "toolUse" },
+	);
+	const result = {
+		role: "toolResult" as const,
+		toolName: "story",
+		toolCallId: "s",
+		isError: false,
+		details: { storyId: "story_test" },
+		content: [],
+		timestamp: 2,
+	};
+	const user = { role: "user" as const, content: "Why?", story: { id: "story_test", scene: 0, script: "watched narration" }, timestamp: 3 };
+	const wire = toLlmMessages([assistant, result, user]);
+	assert.deepEqual((wire[0] as any).content[0].arguments, { title: "Cache" });
+	assert.equal((wire[0] as any).content[1].arguments.script, "other data");
+	assert.match(JSON.stringify(wire), /watched narration/);
+	assert.doesNotMatch(JSON.stringify(wire), /raw drawings/);
+	assert.equal((assistant.content[0] as any).arguments.script, script);
+	assert.match(JSON.stringify(toLlmMessages([assistant, { ...result, isError: true }])), /raw drawings/);
+});

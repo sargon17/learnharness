@@ -424,3 +424,102 @@ test("the writer's model is the chat's, at low thinking, unless its own setting 
 	assert.deepEqual(resolveStoryWriterSpec(undefined, own), { provider: "r", id: "w", thinkingLevel: "medium" });
 	assert.equal(resolveStoryWriterSpec(undefined, null), null);
 });
+
+test("chapter repairs overlap in pairs while inherited scenes keep the correct stage and order", async () => {
+	let active = 0,
+		peak = 0;
+	const done: string[] = [];
+	const { chat, service, input } = setup({
+		writer: {
+			async write(c: any) {
+				for (const id of ["a", "b", "c"]) {
+					c.onLine(scene(id, "Chapter.", { parts: [{ kind: "invalid", id }] }));
+					c.onLine(scene(id + "2", "{x}Count.", { moves: [["x", "focus", id]] }));
+				}
+			},
+			async repair(c: any) {
+				const s = JSON.parse(c.raw);
+				peak = Math.max(peak, ++active);
+				await delay(s.title === "a" ? 50 : 2);
+				active--;
+				done.push(s.title);
+				return { ...s, parts: [{ kind: "count", id: s.title, value: 1, label: s.title }] };
+			},
+		},
+	});
+	const id = service.start(chat.id, input);
+	await service.settled(id);
+	assert.equal(peak, 2);
+	assert.equal(done[0], "b");
+	assert.deepEqual(
+		service.get(id)!.scenes.map((s) => s.scene.title),
+		["a", "a2", "b", "b2", "c", "c2"],
+	);
+});
+
+test("the tutor can publish a scene before finishing its tool call without invoking a writer", async () => {
+	const { directStory } = await import("../src/server/direct-story.ts");
+	const { storyTool } = await import("../src/agent/tools/story.ts");
+	const {
+		chat,
+		service,
+		input: { title, topic, why, action },
+	} = setup({ writer: { write: () => assert.fail("unexpected writer") } });
+	const direct = directStory(chat.id, service);
+	const head = { title, topic, why, action };
+	assert.equal(
+		direct.update("call", head, () => {}),
+		undefined,
+	);
+	const partial = { ...head, script: lines.slice(0, 2).join("\n") + "\n" };
+	const id = direct.update("call", partial, () => {})!;
+	assert.ok(id);
+	assert.equal(
+		direct.update("call", partial, () => {}),
+		id,
+	);
+	await until(() => service.get(id)?.scenes.length === 1);
+	assert.equal(service.get(id)?.status, "making");
+	const result = await storyTool({ ready: () => true, direct, start: () => assert.fail() }).execute("call", {
+		...head,
+		script: lines.join("\n"),
+	});
+	assert.deepEqual(result.details, { storyId: id });
+	direct.interrupt();
+	await service.settled(id);
+	assert.equal(service.get(id)?.status, "ready");
+	assert.equal(service.get(id)?.scenes.length, 3);
+});
+
+test("interrupted tutor calls release the story and report failure", async () => {
+	const { directStory } = await import("../src/server/direct-story.ts");
+	const {
+		chat,
+		service,
+		input: { title, topic, why, action },
+	} = setup();
+	const direct = directStory(chat.id, service);
+	const id = direct.update("call", { title, topic, why, action, script: plan }, () => {})!;
+	direct.interrupt();
+	await service.settled(id);
+	assert.equal(service.get(id)?.status, "failed");
+});
+
+test("closing the player stops the tutor draft without a second failure notification", async () => {
+	const { directStory } = await import("../src/server/direct-story.ts");
+	const {
+		chat,
+		service,
+		delivered,
+		input: { title, topic, why, action },
+	} = setup();
+	const direct = directStory(chat.id, service);
+	let aborted = 0;
+	const id = direct.update("c", { title, topic, why, action, script: plan }, () => aborted++)!;
+	service.outcome(id, { outcome: "closed", scene: 0 });
+	direct.interrupt();
+	await service.settled(id);
+	assert.equal(aborted, 1);
+	assert.equal(service.get(id)?.status, "stopped");
+	assert.equal(delivered.length, 1);
+});

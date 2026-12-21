@@ -8,13 +8,25 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import { PATHS } from "../../config.ts";
-import { dropBadMoves, problems, tidy } from "../core/story-scene.ts";
+import { checkScene } from "../core/story-scene.ts";
 import type { StoryScene } from "../core/story.ts";
 import type { PiEngine } from "./models.ts";
 import { streamSideAnswer } from "./side-chat.ts";
 
+const readPrompt = (name: string) => fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", name), "utf-8");
+let format: string | undefined;
+const storyFormat = () => (format ??= readPrompt("story-format.md").trimEnd());
 let brief: string | undefined;
-const instructions = () => (brief ??= fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", "story-writer.md"), "utf-8"));
+const storyWriterInstructions = () => (brief ??= readPrompt("story-writer.md").replace("{{story-format}}", storyFormat));
+
+export const storyGuide =
+	() => `Story guide for this request only. Write the script yourself using this conversation. Call story with title, topic, why, action, then script last. Inside script use JSON Lines only. Start immediately with {"plan":{"idea":"One sentence to remember."}}, then one scene per line. Scene key order is title, say, wait, parts, hidden, moves.
+
+Open on the learner's concrete example in motion. Within three scenes establish the problem and why it matters. Cover prerequisites, mechanism, reasons and limits. Length follows the subject. For new developments cover origins, alternatives, timing, costs, critics and availability. Ground claims in evidence and flag uncertainty.
+Each chapter uses one persistent picture. Follow a request, vary an experiment, grow a system, solve a mystery, compare approaches or break a mistaken prediction. Connect chapters through the question left open. Start a new stage when the picture changes. Prefer a flow above the state it affects. Keep visuals synchronized with narration. Change one thing per thought, show causes before names, define terms on first use, demonstrate fully once then show differences. Speak directly to the viewer in short varied sentences.
+At most two questions per chapter. One prediction per story if useful. Show all evidence without highlighting the answer, end on the question with wait, resolve visually next scene. Close the opening case and give a practical next step.
+
+${storyFormat()}`;
 
 /** What the writer is asked: everything the tutor put in the tool call except why and action. */
 export interface StoryBrief {
@@ -41,11 +53,8 @@ export interface WriterCall {
 	onUsage: (usage: Usage) => void;
 }
 
-/** Streams the story. `onSay` fires once per scene as soon as its narration is complete, while the
- *  line is still being written; `onLine` fires with each finished line. */
-export async function writeStory(
-	call: WriterCall & { brief: StoryBrief; onSay: (say: string) => void; onLine: (line: string) => void },
-): Promise<void> {
+/** Both tool arguments and side answers arrive as cumulative text. */
+export function storyLines(call: { onSay: (say: string) => void; onLine: (line: string) => void }) {
 	let seen = "";
 	let line = "";
 	let early: string | undefined;
@@ -65,26 +74,40 @@ export async function writeStory(
 			}
 		}
 	};
+	return {
+		update(text: string) {
+			if (!text.startsWith(seen)) return;
+			take(text.slice(seen.length));
+			seen = text;
+		},
+		finish(text: string) {
+			if (!text.startsWith(seen)) throw Error("The story changed while streaming.");
+			take(text.slice(seen.length));
+			if (line.trim()) call.onLine(line);
+		},
+	};
+}
+
+/** Streams the story. `onSay` fires once per scene as soon as its narration is complete, while the
+ *  line is still being written; `onLine` fires with each finished line. */
+export async function writeStory(
+	call: WriterCall & { brief: StoryBrief; onSay: (say: string) => void; onLine: (line: string) => void },
+): Promise<void> {
+	const lines = storyLines(call);
 	const result = await streamSideAnswer({
 		engine: call.engine,
-		instructions: instructions(),
+		instructions: storyWriterInstructions(),
 		turns: [{ role: "user", text: briefText(call.brief) }],
 		signal: call.signal,
 		chatId: call.chatId,
 		runId: randomUUID(),
 		role: "storyWriter",
-		onText: (text) => {
-			if (!text.startsWith(seen)) return;
-			take(text.slice(seen.length));
-			seen = text;
-		},
+		onText: lines.update,
 	});
 	if (result.usage) call.onUsage(result.usage);
 	if (result.outcome === "error") throw new Error(result.errorMessage ?? "The model did not answer");
 	if (result.outcome === "aborted") return;
-	// A final line has no newline after it.
-	if (result.text.startsWith(seen)) take(result.text.slice(seen.length));
-	if (line.trim()) call.onLine(line);
+	lines.finish(result.text);
 }
 
 /** One scene that cannot be drawn is written again, only that scene. */
@@ -97,7 +120,7 @@ export async function repairScene(
 		`It cannot be drawn: ${call.bad.join("; ")}.\nOutput only this one scene, corrected, as one JSON line. Keep its narration.`;
 	const result = await streamSideAnswer({
 		engine: call.engine,
-		instructions: instructions(),
+		instructions: storyWriterInstructions(),
 		turns: [{ role: "user", text: ask }],
 		signal: call.signal,
 		chatId: call.chatId,
@@ -106,9 +129,7 @@ export async function repairScene(
 	});
 	if (result.usage) call.onUsage(result.usage);
 	if (result.outcome !== "done") throw new Error(result.errorMessage ?? "The repair did not finish");
-	const scene = tidy(JSON.parse(result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}") + 1)) as StoryScene, call.stage);
-	dropBadMoves(scene, call.stage);
-	const left = problems(scene, call.stage);
-	if (left.length) throw new Error(left.join("; "));
+	const { scene, bad } = checkScene(result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}") + 1), call.stage);
+	if (bad.length) throw new Error(bad.join("; "));
 	return scene;
 }

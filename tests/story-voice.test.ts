@@ -45,6 +45,8 @@ test("the voice starts when first needed, speaks in order, reports errors, resta
 	const voice = createVoice({ dir: program, models, idleMs: 80 });
 	const out = (n: string) => path.join(dir, n + ".wav");
 	assert.equal(fs.existsSync(path.join(dir, "starts.log")), false);
+	voice.warm?.();
+	voice.warm?.();
 	const [a, b] = await Promise.all([voice.speak(["so", "who"], out("a")), voice.speak(["plain"], out("b"))]);
 	assert.equal(a.seconds, 0.5);
 	assert.equal(a.words!.length, 2);
