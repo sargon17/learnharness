@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type RefObject } from "react";
 import { createStage, storyPaletteVars, type RGB, type StoryPalette, type StoryStage } from "@/lib/story-stage";
+import { colorStoryCode } from "@/lib/story-syntax";
 import type { StoryFeed } from "@/lib/story-feed";
 
 export const SPEEDS = [1, 1.25, 1.5, 2];
@@ -112,7 +113,14 @@ export function useStoryPlayback(
 			if (!found) cache.set(name, (found = cam.querySelector(`[id="${name}"]`)));
 			return found as SVGElement | null;
 		};
-		const stage = createStage({ insert: (into, html) => (into === "cam" ? cam : el(into))?.insertAdjacentHTML("beforeend", html), el });
+		const stage = createStage({
+			highlight(name, language) {
+				const root = el(name);
+				if (root) colorStoryCode(root, language);
+			},
+			insert: (into, html) => (into === "cam" ? cam : el(into))?.insertAdjacentHTML("beforeend", html),
+			el,
+		});
 		const audio = new Audio();
 		audio.preload = "auto";
 		Object.assign(me, {

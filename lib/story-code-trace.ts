@@ -71,7 +71,7 @@ export function codeTrace(code: TracedCode, id: (name: string) => string, host: 
 				(line, i) => `<g class="trace-line" id="${row(i)}" transform="translate(0 ${18 + i * step})">
 			<rect x="10" width="${width - 20}" height="${step - 4}" rx="14"/>
 			<text x="50" y="${step / 2 + size * 0.32}" text-anchor="middle" font-size="46">${i + 1}</text>
-			<text class="m" x="98" y="${step / 2 + size * 0.32}" font-size="${size}">${escape(line)}</text>
+			<text class="m" data-source="" x="98" y="${step / 2 + size * 0.32}" font-size="${size}">${escape(line)}</text>
 		</g>`,
 			)
 			.join("");

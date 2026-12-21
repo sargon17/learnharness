@@ -17,6 +17,7 @@ export interface StoryPalette {
 }
 /** Where the picture goes: `insert("cam", html)` adds a stage, any other name is an element id. */
 export interface StageHost {
+	highlight?(id: string, language: string): void;
 	insert(into: string, html: string): void;
 	el(id: string): {
 		textContent?: string | null;
@@ -368,7 +369,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 						),
 				};
 			},
-			code({ id: p, lines }) {
+			code({ id: p, lines, language }) {
 				if (trace) return trace.draw(W, esc);
 				const size = fit(42 * k1, longest(lines.flatMap((l: string, k: number) => all(`${p}.l${k}`, l))), W - 84, MONO),
 					step = size * 1.75,
@@ -391,7 +392,7 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 											step * 0.5 + size * 0.34,
 											l,
 											size,
-											mono,
+											mono + (language ? " data-source" : ""),
 											{},
 											/^\s*(--|#|\/\/)/.test(l) ? "soft" : "on",
 											W - 84,
@@ -888,6 +889,15 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 		if (!stage) return; // the first scene must bring a stage
 		const { id, lasts, hidden, leaves, words: wordsOf, runs, links, bars, counts, shown, last } = stage;
 
+		if (scene.parts) {
+			stage.languages = new Map<string, string>();
+			for (const part of scene.parts) {
+				if (part.kind !== "code" || typeof part.language !== "string" || !part.language) continue;
+				stage.languages.set(part.id, part.language);
+				host.highlight?.(id(part.id), part.language);
+			}
+		}
+
 		const stationary = stage.plot || stage.trace;
 		if (!scene.parts && scene.title !== stage.title) {
 			const old = id("title" + stage.titles++),
@@ -927,6 +937,8 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 				old = id(`${name}~${w.n++}`),
 				now = id(`${name}~${w.n}`);
 			into(id(wordsOf[name] ? name + "~" : name), `<g id="${now}">${inside}</g>`);
+			const language = stage.languages.get(name.split(".")[0]);
+			if (language) host.highlight?.(now, language);
 			base[now] = { x: 0, y: wordsOf[name] ? 16 : 0, o: 0 };
 			moves.push(
 				[t - 0.05, old, wordsOf[name] ? { o: 0, y: -16 } : { o: 0 }, 0.2, "line"],
@@ -1197,6 +1209,10 @@ export function createStage(host: StageHost, uid = `st${counter++}-`) {
 			const v = all[name],
 				[rest, back, lit, bad] = roles[role]!,
 				own = role === "on" || role === "soft" ? v.k : 0;
+			if (role === "on" || role === "soft") {
+				const active = v.k > 0 || v.d > 0 ? "true" : "false";
+				set(name, "emphasis", active, (el) => el.setAttribute("data-emphasis", active));
+			}
 			if (role === "plotFocus") {
 				const visibility = v.f > 0 ? "visible" : "hidden";
 				set(name, "visibility", visibility, (el) => (el.style.visibility = visibility));

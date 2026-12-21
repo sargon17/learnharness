@@ -5,7 +5,7 @@ export const traces = {
 		{
 			title: "First pass",
 			say: "We {start}start the total at {zero}zero. The loop takes {two}two first and {add}adds it to the total, giving us {sum}two.",
-			parts: [{ kind: "code", id: "c", lines: ["total = 0", "for n in [2, 3]:", "    total += n", "print(total)"], trace: ["total", "n"] }],
+			parts: [{ kind: "code", language: "python", id: "c", lines: ["total = 0", "for n in [2, 3]:", "    total += n", "print(total)"], trace: ["total", "n"] }],
 			moves: [
 				["start", "focus", "c.l0"],
 				["zero", "change", "c.v0", "0"],
@@ -41,7 +41,7 @@ export const traces = {
 			title: "Check the condition",
 			say: "The {score}score starts at {seven}seven. We {check}check whether it is at least eight. What will the program print?",
 			wait: 3,
-			parts: [{ kind: "code", id: "c", lines: ["score = 7", "if score >= 8:", "    score += 1", "print(score)"], trace: ["score"] }],
+			parts: [{ kind: "code", language: "python", id: "c", lines: ["score = 7", "if score >= 8:", "    score += 1", "print(score)"], trace: ["score"] }],
 			moves: [
 				["score", "focus", "c.l0"],
 				["seven", "change", "c.v0", "7"],

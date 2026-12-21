@@ -6,7 +6,7 @@ import { it } from "node:test";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { code, type HighlightResult } from "@streamdown/code";
+import { code, type HighlightResult } from "../lib/prism.ts";
 import { HostMarkdown } from "../components/host-markdown.tsx";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { MermaidError } from "../components/mermaid-error.tsx";

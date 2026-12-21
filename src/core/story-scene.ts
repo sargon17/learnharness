@@ -145,6 +145,9 @@ export function problems(scene: StoryScene, stage?: StoryScene, usable?: StorySc
 	const marks = marksOf(String(scene.say));
 	if (!parts?.length) bad.push(stage ? "parts can't be empty" : "the first scene needs at least one part");
 	if (scene.wait !== undefined && !(scene.wait >= 0)) bad.push("wait must be a number of seconds");
+	for (const part of parts ?? []) {
+		if (part?.kind === "code" && part.language !== undefined && typeof part.language !== "string") bad.push("code language must be text");
+	}
 	const trace = parts?.find(hasTrace);
 	if (trace) {
 		if (parts?.length !== 1) return [...bad, "traced code must be the only part"];
@@ -309,6 +312,7 @@ function normalize(scene: StoryScene, stage?: StoryScene): StoryScene {
 					...(p.nodes ?? p.levels ?? []).map((n: any) => n.id + (n.text ?? "")),
 					p.rows?.map((r: unknown[]) => r[0]),
 					p.lines,
+					p.language,
 					p.items?.map((i: any) => i.label ?? i),
 					p.left?.title,
 					p.right?.title,
