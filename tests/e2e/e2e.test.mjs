@@ -334,6 +334,8 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 	await page.keyboard.press(",");
 	await page.keyboard.up("Control");
 	await page.waitForSelector('[data-testid="settings-dialog"]');
+	await page.waitForSelector('[data-testid="reading-preview"]');
+	assert.ok(await page.$('[data-testid="settings-nav-appearance"][aria-current="true"]'));
 	const navIds = await page.$$eval('[data-testid^="settings-nav-"]', (els) => els.map((el) => el.getAttribute("data-testid").slice("settings-nav-".length)));
 	assert.ok(!navIds.some(id => id.includes("plugin")));
 	for (const id of settingsSections()) assert.ok(navIds.includes(id), `settings section "${id}" missing from the nav (have ${navIds})`);
@@ -343,6 +345,11 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 		else await page.waitForFunction(() => document.querySelector('[data-testid="settings-content"]')?.textContent?.trim());
 		assert.equal(await page.$('[data-testid="settings-error"]'), null, `settings section ${id} shows an error`);
 	}
+	await page.setViewport({ width: 390, height: 844 });
+	await page.click('[data-testid="settings-nav-appearance"]');
+	await page.waitForSelector('[data-testid="reading-preview"]');
+	assert.ok(await page.$eval('[data-testid="settings-nav"]', nav => nav.scrollWidth > nav.clientWidth));
+	assert.ok(await page.$eval('[data-testid="settings-content"]', pane => pane.scrollWidth === pane.clientWidth));
 	assert.deepEqual(problems, [], "errors while browsing settings");
 	await page.keyboard.press("Escape");
 	await page.waitForSelector('[data-testid="settings-dialog"]', { hidden: true });

@@ -339,6 +339,17 @@ export function AppearanceSection({
 
 	return (
 		<>
+			<div className="rounded-xl bg-accent p-4 text-foreground" data-testid="reading-preview">
+				{/* Scale the desktop transcript range into the smaller preview pane. */}
+				<div
+					className="font-prose text-(length:--lh-prose-size) leading-(--lh-prose-leading)"
+					style={{ width: resolved.transcriptMaxWidth === null ? "100%" :
+						`${60 + 38 * (resolved.transcriptMaxWidth - TRANSCRIPT_WIDTH_MIN_REM) / (TRANSCRIPT_WIDTH_MAX_REM - TRANSCRIPT_WIDTH_MIN_REM)}%` }}
+				>
+					<strong>Binary search</strong>
+					<p>Each comparison rules out half of the remaining list.</p>
+				</div>
+			</div>
 			<ThemeCards
 				themes={themes}
 				active={activeTheme}
@@ -369,7 +380,7 @@ export function AppearanceSection({
 						Reset all
 					</button>
 				</div>
-				<div className="grid grid-cols-2 gap-x-10 gap-y-2">
+				<div className="grid grid-cols-1 gap-x-10 gap-y-2 sm:grid-cols-2">
 					{THEME_COLOR_KEYS.map((key) => (
 						<ColorOverrideRow
 							key={key}

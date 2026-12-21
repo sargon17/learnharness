@@ -68,7 +68,7 @@ function fixture() {
 		async mount() {
 			await act(async () => root!.render(<InteractionLayersProvider><SettingsDialogProvider><Harness /></SettingsDialogProvider></InteractionLayersProvider>));
 		},
-		async open(section = "appearance", row?: string) { await act(async () => settings.open(section, row)); },
+		async open(section?: string, row?: string) { await act(async () => settings.open(section, row)); },
 		async child(id: string) { await act(async () => setChildren(previous => [...previous, id])); },
 		async disposeChildren() { await act(async () => setChildren([])); },
 		async escape() {
@@ -155,4 +155,15 @@ it("same-instance Settings retarget synchronously invalidates an older pending o
 	await f.open();
 	assert.equal(f.controller().isOpeningCurrent(intent), false);
 	assert.equal(f.settingsReads(), 1);
+});
+
+it("opens Appearance by default and honors a provider row deep link", async () => {
+	const f = fixture();
+	await f.mount();
+	await f.open();
+	assert.equal(byTest("settings-nav-appearance").getAttribute("aria-current"), "true");
+	assert.match(byTest("reading-preview").textContent ?? "", /Binary search/);
+	await f.open("keys", "DEEPGRAM_API_KEY");
+	assert.equal(byTest("settings-nav-keys").getAttribute("aria-current"), "true");
+	assert.ok(byTest("key-deepgram_api_key-editor"));
 });
