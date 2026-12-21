@@ -41,7 +41,7 @@ import {
 	type QuizToolInput,
 	type SelectMode,
 } from "@/src/core";
-import { CONFIDENCE_COLORS, confidenceRailStyle } from "@/components/confidence-rail";
+import { confidenceRailStyle } from "@/components/confidence-rail";
 import {
 	ANSWER_COLUMN_FRAME,
 	ANSWER_OPTIONS_PAD,
@@ -813,7 +813,7 @@ function QuestionDockForm({
 								}
 								setConfIdx(best);
 							}}
-							style={{ color: CONFIDENCE_COLORS[confIdx] }}
+							style={{ color: "var(--foreground)" }}
 							className={cn(
 								"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
 								"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",

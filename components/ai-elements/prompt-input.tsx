@@ -4,7 +4,7 @@
 // The inner form owns submission so question forms can use the same shell.
 // PathInput and AttachFilesButton keep file references local to the desktop.
 import type { ComponentProps } from "react";
-import { CornerDownLeftIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon } from "lucide-react";
 import { InputGroup, InputGroupButton } from "@/components/ui/input-group";
 
 // Keep the Prompt Input shell mounted when a question replaces the editor.
@@ -12,7 +12,7 @@ export function PromptInput({ children, ref, inline }: Pick<ComponentProps<"div"
 	if (inline) return <div data-attachment-composer="">{children}</div>;
 	return (
 		<InputGroup ref={ref} data-attachment-composer=""
-			className="lh-composer pointer-events-auto block h-auto overflow-hidden rounded-2xl border-border bg-card shadow-lg dark:bg-card">
+			className="lh-composer pointer-events-auto block h-auto overflow-hidden rounded-xl border-transparent bg-accent shadow-none dark:bg-accent">
 			{children}
 		</InputGroup>
 	);
@@ -29,13 +29,13 @@ export function PromptInputSubmit({ status, onStop, sendLabel, disabled }: {
 		<InputGroupButton
 			size="icon-sm"
 			type={stopping ? "button" : "submit"}
-			variant={stopping ? "secondary" : "default"}
+			variant="ghost"
 			aria-label={stopping ? "Stop" : sendLabel}
 			disabled={disabled}
 			onClick={stopping ? onStop : undefined}
-			className="size-10 rounded-[10px] disabled:opacity-40"
+			className="size-10 rounded-lg disabled:opacity-40"
 		>
-			{stopping ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
+			{stopping ? <SquareIcon className="size-4" /> : <ArrowUpIcon className="size-5" />}
 		</InputGroupButton>
 	);
 }

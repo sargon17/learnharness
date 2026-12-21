@@ -164,7 +164,7 @@ export const ReasoningTrigger = memo(
         {...props}
         /* FOCUS HYGIENE (owner, keyboard round 2026-10-10): a pointer click
            on the thinking toggle must not leave focus here — the learner's
-           next Enter submits, it must not re-toggle. Radix composes this
+           next Enter submits, it must not re-toggle. Base UI composes this
            with its own toggle handler. */
         onClick={(e) => blurAfterPointerClick(e)}
       >
@@ -206,7 +206,7 @@ export const ReasoningContent = memo(
     <CollapsibleContent
       className={cn(
         "mt-4 text-sm",
-        "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
+        "data-ending-style:fade-out-0 data-ending-style:slide-out-to-top-2 data-starting-style:slide-in-from-top-2 text-muted-foreground outline-none data-ending-style:animate-out data-starting-style:animate-in",
         className
       )}
       {...props}

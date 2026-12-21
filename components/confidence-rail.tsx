@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
-import { CONFIDENCE_STOPS } from "@/src/core";
 
 /**
  * The confidence RAIL — the slider's paint, shared by two surfaces so they
@@ -21,23 +20,13 @@ import { CONFIDENCE_STOPS } from "@/src/core";
  * color. Ticks skip 0 and 100 (the rail's ends already say those).
  */
 
-/** The six-step ramp (owner ruling): 0 red → 100 emerald, indexed by stop. */
-export const CONFIDENCE_COLORS: readonly string[] = [
-	"#ef4444", // 0
-	"#f97316", // 30
-	"#eab308", // 50
-	"#84cc16", // 70
-	"#22c55e", // 90
-	"#10b981", // 100
-];
-
 /** The stop ticks: the foreground ink at 35% (the old fixed
  *  rgba(230,230,230,.35) was the dark foreground's value). */
 const RAIL_TICK = "color-mix(in oklab, var(--foreground) 35%, transparent)";
 
 /** The rail's paint for a stop value (0–100). */
 export function confidenceRailStyle(value: number): CSSProperties {
-	const color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] ?? CONFIDENCE_COLORS[2]!;
+	const color = "var(--foreground)";
 	return {
 		backgroundColor: "var(--background)",
 		backgroundImage: [

@@ -201,7 +201,7 @@ export function Composer({
 						size="sm"
 						data-testid="next-problem-button"
 						aria-label="Next problem"
-						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium text-background transition-colors hover:bg-success/85"
+						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-primary px-4 font-ui text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/85"
 					>
 						Next problem
 						<ArrowRightIcon className="size-4" />
