@@ -232,7 +232,7 @@ test("browser: sidebar groups sessions, remembers folds and searches across mode
 	const search = '[data-testid="session-search"]';
 	await visit("/", row("teach"));
 	await page.waitForSelector(row("practice"), { visible: true });
-	assert.equal(await page.$(search), null);
+	assert.ok(await page.waitForSelector(search, { visible: true }));
 	assert.equal(await page.$('[data-testid="session-kind-filter"]'), null);
 	assert.equal(await page.$(`#threads-teach [data-session-id="${CHATS.practice}"]`), null);
 	await page.click(teach);
@@ -240,7 +240,7 @@ test("browser: sidebar groups sessions, remembers folds and searches across mode
 	await visit("/", row("practice"));
 	assert.equal(await page.$eval(teach, el => el.getAttribute("aria-expanded")), "false");
 	assert.equal(await page.$eval(practice, el => el.getAttribute("aria-expanded")), "true");
-	await page.click('button[aria-label="Search sessions"]');
+	await page.click(search);
 	await page.waitForSelector(search + ":focus");
 	await page.keyboard.type("test session");
 	await page.waitForSelector(row("teach"), { visible: true });
@@ -249,7 +249,9 @@ test("browser: sidebar groups sessions, remembers folds and searches across mode
 	await page.keyboard.press("ArrowDown");
 	await page.waitForSelector('#threads-practice [data-testid="session-row-kbd"]');
 	await page.keyboard.press("Escape");
-	await page.waitForSelector(search, { hidden: true });
+	await page.waitForSelector(search + ":not(:focus)");
+	assert.equal(await page.$eval(search, el => el.value), "test session");
+	await page.click('button[aria-label="Clear search"]');
 	assert.equal(await page.$eval(teach, el => el.getAttribute("aria-expanded")), "false");
 	await page.click(teach);
 	await page.keyboard.down("Control");
@@ -262,7 +264,7 @@ test("browser: sidebar groups sessions, remembers folds and searches across mode
 	await page.keyboard.type("ask a few questions");
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(id => location.pathname === "/chat/" + id, {}, CHATS.practice);
-	await page.click('button[aria-label="Search sessions"]');
+	await page.click('button[aria-label="Clear search"]');
 	await page.click('[data-testid="new-session"]');
 	await page.waitForSelector('[data-placeholder="What do you want to learn?"]');
 	await page.click('[data-testid="new-session-practice"]');

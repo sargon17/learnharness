@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "@/components/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { ChevronRightIcon, DumbbellIcon, FolderPlusIcon, KeyRoundIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { ChevronRightIcon, XIcon, FolderPlusIcon, KeyRoundIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -15,7 +15,7 @@ import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { bindingForAction, formatBinding } from "@/src/core";
 import { cn } from "@/lib/utils";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
@@ -329,17 +329,14 @@ export function SessionRow({
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
 			className={cn(
-				"relative flex w-full items-center gap-2 pr-[17px] text-left",
-				compact ? SIDEBAR_COMPACT_ROW : "py-2",
-				active && "bg-accent/60",
-				kbdSelected && !active && "bg-accent/45 ring-1 ring-inset ring-border",
+				"relative flex w-full items-center gap-2 rounded-lg pr-3 text-left tracking-[-0.01em] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring motion-safe:active:scale-[0.98] motion-safe:transition-transform motion-safe:duration-100",
+				compact ? SIDEBAR_COMPACT_ROW : "h-9",
+				active ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+				kbdSelected && "ring-1 ring-inset ring-ring",
 			)}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
 		>
 			<span className="min-w-0 flex-1 truncate font-ui text-base">{chat.title}</span>
-			{chat.kind === "practice" && (
-				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
-			)}
 			{status.color && <span aria-hidden="true" data-testid="session-dot" className={cn("size-1.5 shrink-0 rounded-full", status.color)} />}
 		</button>
 	);
@@ -363,7 +360,7 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 	return (
 		<div
 			data-testid="session-rename-row"
-			className={cn("relative flex w-full items-center bg-accent/60 pr-3", compact ? SIDEBAR_COMPACT_ROW : "py-2")}
+			className={cn("relative flex w-full items-center rounded-lg bg-accent pr-3", compact ? SIDEBAR_COMPACT_ROW : "h-9")}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
 		>
 			<input
@@ -420,7 +417,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 	const { open, toggle } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
-	const [searchOpen, setSearchOpen] = useState(false);
+	const pendingSearch = useRef(false);
 	const { collapsed, toggleSection } = useCollapsedSections();
 	const pathname = usePathname();
 	const router = useRouter();
@@ -565,13 +562,11 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 	   selection. */
 	const [kbdIndex, setKbdIndex] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
-	const searchButton = useRef<HTMLButtonElement>(null);
-	const closeSearch = () => {
+	const clearSearch = () => {
 		setQuery("");
 		setKbdIndex(null);
-		setSearchOpen(false);
 		setSearchFolds({ query: "", ids: new Set() });
-		searchButton.current?.focus();
+		searchRef.current?.focus();
 	};
 	const listRef = useRef<HTMLDivElement>(null);
 
@@ -651,15 +646,19 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 
 	const focusSearch = useCallback(() => {
 		if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
-		if (!open) toggle();
-		setSearchOpen(true);
-		if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus();
+		if (!open) {
+			pendingSearch.current = true;
+			toggle();
+		} else if (isInteractionScopeEligible(searchRef.current, interactions)) {
+			searchRef.current?.focus();
+		}
 	}, [open, toggle, interactions]);
 
-	// The keyboard event can run before React mounts the new input.
 	useEffect(() => {
-		if (open && searchOpen && isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus();
-	}, [open, searchOpen, interactions]);
+		if (!open || !pendingSearch.current) return;
+		pendingSearch.current = false;
+		if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus();
+	}, [open, interactions]);
 
 	useEffect(() => {
 		window.addEventListener(kbdEventForAction("sessions-search"), focusSearch);
@@ -820,19 +819,12 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 
 	return (
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-[17rem]" : "w-0")}
 			aria-hidden={!open}
+			inert={!open}
 		>
-			<div className="flex h-full w-72 flex-col border-r lh-layout-divider bg-background">
-				{/* LH wordmark — the owner's header; close toggle sits at the edge.
-				    Merged chrome (2026-09-17): in Electron this band is the
-				    window's drag surface and starts after the traffic lights
-				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between pl-2 pr-1 py-2">
-					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
-					    home link, still vertically centered by the band's items-center.
-					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
-					    with the lights' own edge-inset as the gap. */}
+			<div className="flex h-full w-[17rem] flex-col border-r lh-layout-divider bg-background">
+				<div className="lh-drag lh-lights-gutter flex h-[60px] shrink-0 items-center justify-between pl-5 pr-4">
 					<Hint
 						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
 						// of the logo, carrying its real shortcut: ⌘G jumps to
@@ -845,9 +837,10 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 						<Link
 							href="/"
 							aria-label="Home"
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md"
+							className="lh-no-drag flex h-9 min-w-0 items-center gap-2 rounded-md text-base font-medium tracking-tight"
 						>
-							<LhMark className="size-6" />
+							<LhMark className="size-6 shrink-0" />
+							<span className="truncate">LearnHarness</span>
 						</Link>
 					</Hint>
 					<Hint label="Close sidebar" action="toggle-sidebar">
@@ -856,26 +849,11 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 						</Button>
 					</Hint>
 				</div>
-				<div className="mb-2 flex items-center justify-end gap-1 px-1" role="group" aria-label="Session tools">
-					<Hint label="Search sessions" action="sessions-search" side="bottom">
-						<Button ref={searchButton} className={sidebarIcon} variant="ghost" size="icon-sm" aria-label="Search sessions"
-							aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : focusSearch}>
-							<SearchIcon className="size-4" />
-						</Button>
-					</Hint>
-					{organization && (
-						<Hint label="Add folder" side="bottom">
-							<Button className={sidebarIcon} variant="ghost" size="icon-sm" aria-label="Add folder" data-testid="sidebar-add-folder"
-								onClick={() => setCreatingFolder({ parentId: null })}>
-								<FolderPlusIcon className="size-4" />
-							</Button>
-						</Hint>
-					)}
-				</div>
-
-				{searchOpen && (
-					<div className="mx-3 mb-2">
-						<Input
+				<div className="mx-3 mb-4 mt-1 flex items-center gap-1" role="group" aria-label="Session tools">
+					<div className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-card px-2.5 text-sm text-muted-foreground focus-within:ring-1 focus-within:ring-ring">
+						<SearchIcon aria-hidden className="pointer-events-none absolute left-2.5 size-4" />
+						<input
+							onBlur={() => setKbdIndex(null)}
 							ref={searchRef}
 							data-testid="session-search"
 							value={query}
@@ -890,7 +868,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 									if (!interactions.isElementEligible(e.currentTarget)) return;
 									interactions.claimEscape(e);
 									e.stopPropagation();
-									closeSearch();
+									e.currentTarget.blur();
 									return;
 								}
 								// Modified keys belong to the surface (⇧↵ etc.).
@@ -915,12 +893,27 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 									e.currentTarget.blur();
 								}
 							}}
-							placeholder="Search…"
+							placeholder="Search sessions"
 							aria-label="Search sessions"
-							className="h-8 rounded-md border-border/60 bg-background text-sm placeholder:text-muted-foreground/60"
+							className="h-full min-w-0 flex-1 bg-transparent pl-6 text-foreground placeholder:text-muted-foreground"
 						/>
+						{query ? (
+							<Button variant="ghost" size="icon-sm" className={sidebarIcon} aria-label="Clear search" onClick={clearSearch}>
+								<XIcon className="size-4" />
+							</Button>
+						) : (
+							<kbd className="pointer-events-none shrink-0 font-ui text-xs">{formatBinding(bindingForAction("sessions-search"))}</kbd>
+						)}
 					</div>
-				)}
+					{organization && (
+						<Hint label="Add folder" side="bottom">
+							<Button className={sidebarIcon} variant="ghost" size="icon-sm" aria-label="Add folder" data-testid="sidebar-add-folder"
+								onClick={() => setCreatingFolder({ parentId: null })}>
+								<FolderPlusIcon className="size-4" />
+							</Button>
+						</Hint>
+					)}
+				</div>
 				<PluginSidebarActions />
 
 				{folderFailure && (
@@ -930,9 +923,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 					</div>
 				)}
 
-				{/* The bar overlays the rows (owner polish round): rules and
-				    highlights run to the edge; it shows while scrolling/hovering. */}
-				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
+				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col px-3" {...folderDrop.containerProps}>
 					{creatingFolder?.parentId === null && (
 						<NewFolderRow depth={0} compact={compactSessionList} onDone={() => setCreatingFolder(null)}
 							onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: null })} />
@@ -940,7 +931,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 					{sections.map(({ kind, label, draft, tree }) => {
 						const expanded = sectionOpen(kind);
 						return (
-							<section key={kind} aria-label={label} className="mb-2">
+							<section key={kind} aria-label={label} className="mb-4">
 								<div className="mr-1 flex items-center gap-1">
 									<button type="button" aria-expanded={expanded} aria-controls={`threads-${kind}`}
 										onClick={() => {
