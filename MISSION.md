@@ -28,7 +28,7 @@ PR #9's report (Node in the app) is in that branch's `MISSION.md`.
 ## Build
 
 ```sh
-npm ci && npm run plugins:setup        # once per fresh checkout
+npm ci        # once per fresh checkout
 npm run native:mac                     # AOT (default)
 npm run native:mac -- --skip-web --jit # JIT, reusing dist-server/standalone
 ```

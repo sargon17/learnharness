@@ -20,7 +20,7 @@ const annotations = (doc: Document) => [...doc.querySelectorAll(".katex[data-tex
 function displayOnly(doc: Document) {
   assert.equal(doc.querySelector("button,details,summary,input,[role='button'],[data-plugin-renderer]"), null);
 }
-it("plugin Markdown matches native question presentation for the exact overescaped determinant and all four normally escaped options", () => {
+it("display-only Markdown matches native question presentation for the exact overescaped determinant and all four normally escaped options", () => {
   const source = [determinant, ...options].join("\n\n");
   const host = render(source), native = render(source, false);
   assert.equal(native.querySelectorAll(".katex").length, 5);

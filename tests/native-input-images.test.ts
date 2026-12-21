@@ -69,14 +69,6 @@ test("active problem occurrence shares legacy clean activation and preserves the
 	assert.equal(activeProblemOccurrenceOf([...messages, { id: "dismissed", role: "custom", customType: "problem-dismissed", content: "", display: true, details: { problemCallId: "call" }, timestamp: 2 }]), null);
 });
 
-test("plugin input image channels stay outside JSON and empty channels are omitted", () => {
-	const base = { type: "plugin-question-answer", questionId: "question-1", occurrence, answer: false };
-	assert.deepEqual(parseChatInput({ ...base, images: { answer: [image], thinking: [] } }), { ...base, images: { answer: [image] } });
-	assert.deepEqual(parseChatInput({ ...base, images: { answer: [], readingThinking: [] } }), base);
-	assert.throws(() => parseChatInput({ ...base, images: { unexpected: [image] } }));
-	assert.throws(() => parseChatInput({ ...base, images: { answer: ["drawing.png"] } }));
-});
-
 test("model retry appends nothing and reuses accepted native image bytes", () => {
 	const accepted = newUserMessage("", [image]);
 	const failed = { ...fauxAssistantMessage("", { stopReason: "error" }), id: "failure" } as LhMessage;

@@ -5,8 +5,8 @@
 #     scripts/build-server.mjs: the Rolldown bundle server.mjs + chunks, the Vite
 #     client, runtime files and the externals' dependency closure) ships via
 #     extraResources — OUTSIDE the asar, because native .node/dylib can't
-#     dlopen from a read-only archive and the server reads its prompts and
-#     plugins from disk next to server.mjs (the shell spawns it with that
+#     dlopen from a read-only archive and the server reads its prompts
+#     from disk next to server.mjs (the shell spawns it with that
 #     directory as cwd);
 #   - the asar holds only the shell (electron/main.cjs + package.json);
 #   - signed + notarized since 2026-10-08 (Developer ID Application cert in

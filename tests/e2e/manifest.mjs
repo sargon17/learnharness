@@ -25,16 +25,14 @@ export function routerPaths() {
 	return [...read("client/router.tsx").matchAll(/path:\s*"([^"]+)"/g)].map((m) => m[1]).sort();
 }
 
-/** Built-in settings sections (the SECTIONS table) plus the plugin sections. */
+/** Built-in settings sections (the SECTIONS table). */
 export function settingsSections() {
 	const source = read("components/settings/settings-dialog.tsx");
 	const table = source.match(/const SECTIONS = \[([\s\S]*?)\] as const/)?.[1] ?? "";
 	const builtIn = [...table.matchAll(/id:\s*"([^"]+)"/g)].map((m) => m[1]);
-	const extra = [...source.matchAll(/\{\s*id:\s*"(core-plugins|plugins)"/g)].map((m) => m[1]);
-	return [...builtIn, ...extra].sort();
+	return builtIn.sort();
 }
 
-export const corePluginIds = () => JSON.parse(read("core-plugins.json")).slice().sort();
 
 /** Channels electron code registers, sends, and exposes through the preload. */
 export function ipcSurface() {
@@ -65,7 +63,6 @@ export function manifest() {
 		routerPaths: routerPaths(),
 		apiRoutes: apiRoutes().map((r) => `${r.pattern} [${r.methods.join(",")}]`),
 		settingsSections: settingsSections(),
-		corePlugins: corePluginIds(),
 		preloadApi: ipcSurface().preloadApi,
 	};
 }

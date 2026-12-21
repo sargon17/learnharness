@@ -1,7 +1,7 @@
 /** The one explicit table of HTTP routes. Each entry pairs a Next-style path
  * pattern (`[id]` single segment, `[...rest]` one or more segments) with a lazy
  * import of the unchanged route.ts handler module under app/api. Modules load on
- * first request, so boot does not pay for the 47 route graphs. Add a route
+ * first request, so boot does not pay for all route graphs. Add a route
  * file → add a line here; tests/http-routes.test.ts fails otherwise. */
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 /** Method-style member so each route file may narrow `params` (`{ id: string }`)
@@ -52,11 +52,6 @@ export const routes: readonly RouteEntry[] = [
 	route("/api/keys/[id]", () => import("../../app/api/keys/[id]/route.ts")),
 	route("/api/keys", () => import("../../app/api/keys/route.ts")),
 	route("/api/models", () => import("../../app/api/models/route.ts"), "prewarm"),
-	route("/api/plugins/[id]/assets/[...file]", () => import("../../app/api/plugins/[id]/assets/[...file]/route.ts")),
-	route("/api/plugins/[id]/call", () => import("../../app/api/plugins/[id]/call/route.ts")),
-	route("/api/plugins/[id]/documents/markdown", () => import("../../app/api/plugins/[id]/documents/markdown/route.ts")),
-	route("/api/plugins/[id]", () => import("../../app/api/plugins/[id]/route.ts")),
-	route("/api/plugins", () => import("../../app/api/plugins/route.ts"), "prewarm"),
 	route("/api/search", () => import("../../app/api/search/route.ts")),
 	route("/api/settings/prompts", () => import("../../app/api/settings/prompts/route.ts")),
 	route("/api/settings/prompts/[...segment]", () => import("../../app/api/settings/prompts/[...segment]/route.ts")),

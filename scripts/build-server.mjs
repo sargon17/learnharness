@@ -10,8 +10,6 @@
  *   dist-client/                     the Vite build (run `npm run build` first)
  *   src/agent/prompts/**, system-prompt.md      read from disk per turn
  *   src/agent/image-processing/*.mjs, LICENSE   unbundled worker threads
- *   scripts/plugin-loader.cjs        plugins load in native Node, not the bundle
- *   core-plugins/, plugin-authoring/ app-owned plugin packages and the authoring kit
  *   node_modules/                    the dependency closure of every package the
  *                                    bundle leaves external (see server-bundle.mjs)
  *
@@ -22,8 +20,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { validateCorePackages } from "./build-core-plugins.mjs";
-import { buildPluginAuthoring } from "./build-plugin-authoring.mjs";
 import { bundleServer, copyRuntimeModules } from "./server-bundle.mjs";
 
 const exists = (p) => fs.existsSync(p);
@@ -36,15 +32,13 @@ export const RUNTIME_TREES = [
 	{ from: path.join("src", "agent", "prompts"), filter: (name) => name.endsWith(".md") },
 	{ from: path.join("src", "agent", "image-processing"), filter: (name) => /\.mjs$|^LICENSE$/.test(name) && !name.endsWith(".d.mts") },
 ];
-export const RUNTIME_FILES = [path.join("src", "agent", "system-prompt.md"), path.join("scripts", "plugin-loader.cjs")];
+export const RUNTIME_FILES = [path.join("src", "agent", "system-prompt.md")];
 
 /** Required in the payload; the teacher agent reads the prompts at request time. */
 export const REQUIRED_ASSETS = [
 	"server.mjs",
 	"shell.mjs",
-	path.join("scripts", "plugin-loader.cjs"),
 	path.join("dist-client", "index.html"),
-	path.join("dist-client", "plugin-loader.js"),
 	path.join("src", "agent", "system-prompt.md"),
 	path.join("src", "agent", "prompts", "teacher", "20-teaching.md"),
 	path.join("src", "agent", "prompts", "side-chat", "00-base.md"),
@@ -99,7 +93,7 @@ export async function buildServer({ root = path.resolve(import.meta.dirname, "..
 	// 1) The server bundle.
 	const { externals } = await bundle(standalone);
 
-	// 2) The built client. Plugins' UI bundles and the shell's fonts/logos live in it.
+	// 2) The built client.
 	copyTree(path.join(root, "dist-client"), path.join(standalone, "dist-client"));
 	assertSafePayload(standalone); // fail fast on a client build that swept up secrets or data
 
@@ -113,20 +107,7 @@ export async function buildServer({ root = path.resolve(import.meta.dirname, "..
 		fs.copyFileSync(path.join(root, file), path.join(standalone, file));
 	}
 
-	// 4) Core plugin packages: exactly the catalog, validated before and after the copy.
-	try {
-		const core = path.join(root, "core-plugins"), packagedCore = path.join(standalone, "core-plugins");
-		validateCorePackages(root, core);
-		copyTree(core, packagedCore);
-		validateCorePackages(root, packagedCore);
-	} catch (error) {
-		throw new PayloadRefusal(`REFUSING: Core plugin payload is missing or unsafe. Run npm run plugins:build-core. ${error.message}`, { cause: error });
-	}
-
-	// 5) The authoring kit and its download, regenerated from current source.
-	buildPluginAuthoring({ root, standalone: true });
-
-	// 6) The runtime dependency closure of the bundle's external imports.
+	// 4) The runtime dependency closure of the bundle's external imports.
 	const packages = [...new Set(externals)].sort();
 	let copied;
 	try { copied = copyRuntimeModules({ root, standalone, packages }); }

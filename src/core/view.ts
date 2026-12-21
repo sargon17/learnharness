@@ -32,11 +32,10 @@
  * Pure and deterministic: client-safe (no node deps), same input → same view.
  */
 
+import { archivedActivity, archivedQuestion, archivedResult } from "./archived-activity.ts";
 import type { AssistantMessage, ImageContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMarkerMessage, LhMessage } from "./native-messages.ts";
-import { modelSolutionForConclude, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText, pluginQuestionResultMatches } from "./native-messages.ts";
-import { readPluginQuestionMessageAnnotation, readPluginQuestionCancellation, type PluginQuestionAnnotationRead } from "./plugin-questions.ts";
-import { pluginProblemForCall, type PluginProblemSnapshot } from "./plugin-problems.ts";
+import { modelSolutionForConclude, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText } from "./native-messages.ts";
 import { activeCompactionOf, type CompactionDetails } from "./compaction.ts";
 import { QUESTION_TOOLS } from "./pending.ts";
 import type { SubagentArtifactData, SubagentResultMeta } from "./contracts/jobs.ts";
@@ -52,18 +51,15 @@ export interface LhViewPart extends Record<string, unknown> {
 	text?: string;
 	state?: string;
 	toolCallId?: string;
+	archived?: ReturnType<typeof archivedActivity>;
+	archivedQuestionId?: string;
 	/** Native location, retained across display grouping (client-only). */
 	sourceMessageId?: string;
 	sourceContentIndex?: number;
-	/** Must be selected before any generic tool renderer; never a raw trace. */
-	pluginQuestion?: Exclude<PluginQuestionAnnotationRead, { status: "absent" }>;
-	pluginProblem?: PluginProblemSnapshot;
 	input?: unknown;
 	output?: unknown;
 	rawInput?: unknown;
 	errorText?: string;
-	/** Native result retained for public plugin renderers and readable fallbacks. */
-	result?: Pick<ToolResultMessage, "content" | "details" | "isError">;
 	data?: unknown;
 }
 
@@ -83,7 +79,6 @@ export interface LiveExecution {
 	output?: unknown;
 	/** The failure text (output-error parts). */
 	errorText?: string;
-	result?: Pick<ToolResultMessage, "content" | "details" | "isError">;
 }
 
 /** The live turn's execution layer, maintained by the session hook. */
@@ -107,14 +102,6 @@ function textPart(text: string): LhViewPart {
 
 /** The result a tool part should show, from a native toolResult. */
 function applyResult(part: LhViewPart, result: ToolResultMessage): void {
-	if (part.pluginQuestion) {
-		// Authored payload/error prose must never escape through generic trace.
-		if (result.isError) { part.state = "output-error"; return; }
-		part.state = "output-available";
-		part.output = result.details;
-		return;
-	}
-	part.result = { content: result.content, details: result.details, isError: result.isError };
 	if (result.isError) {
 		part.state = "output-error";
 		part.rawInput = part.input;
@@ -154,7 +141,7 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 		const last = out[out.length - 1];
 		return last && last.role === "assistant" ? last : undefined;
 	};
-	const findToolPart = (result: LhMessage & ToolResultMessage): LhViewPart | undefined => {
+	const findToolPart = (toolCallId: string, questionId?: unknown): LhViewPart | undefined => {
 		for (let i = out.length - 1; i >= 0; i--) {
 			// NEWEST-FIRST part scan within a group (the Lacan heal, 2026-10-04):
 			// a result pairs with the most RECENT call carrying its id. Unique
@@ -165,13 +152,9 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 			const parts = out[i]!.parts;
 			for (let p = parts.length - 1; p >= 0; p--) {
 				const part = parts[p]!;
-				if (!part.type.startsWith("tool-") || part.toolCallId !== result.toolCallId) continue;
-				if (part.pluginQuestion) {
-					const occurrence = { messageId: part.sourceMessageId!, contentIndex: part.sourceContentIndex!, toolCallId: part.toolCallId!, toolName: part.type.slice(5) };
-					if (pluginQuestionResultMatches(result, occurrence, part.pluginQuestion) || (result.isError && part.pluginQuestion.status !== "posed")) return part;
-					continue;
-				}
-				if (!result.lhQuestionOccurrence && !readPluginQuestionCancellation(result.details)) return part;
+				if (!part.type.startsWith("tool-") || part.toolCallId !== toolCallId) continue;
+				if (questionId !== undefined && part.archivedQuestionId !== questionId) continue;
+				return part;
 			}
 		}
 		return undefined;
@@ -218,7 +201,21 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 		}
 
 		if (role === "toolResult") {
-			applyResultTo(findToolPart(m as LhMessage & ToolResultMessage), m as ToolResultMessage);
+			const result = m as ToolResultMessage;
+			const details = result.details as { kind?: string; questionId?: string } | null;
+			const part = findToolPart(result.toolCallId, details?.kind === "plugin-question" ? details.questionId : undefined);
+			const archived = archivedResult(result.details);
+			if (part && (part.archived || archived)) {
+				if (archived) {
+					const prior = part.archived?.text;
+					part.type = "tool-archived";
+					delete part.input;
+					delete part.state;
+					part.archived = { ...archived, text: [prior, archived.text].filter(Boolean).join("\n\n") };
+				}
+				continue;
+			}
+			applyResultTo(part, result);
 			continue;
 		}
 
@@ -250,17 +247,12 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 					if (!streamingMessage && block.thinking.trim().length === 0) continue;
 					reasoning.push({ type: "reasoning", id: `${m.id}-r${reasoningN++}`, text: block.thinking, state: "done" });
 				} else if (block.type === "toolCall") {
-					const annotation = readPluginQuestionMessageAnnotation(m, contentIndex);
-					if (annotation.status !== "absent") {
-						// Source position, not reasoning-partitioned/grouped view index.
-						rest.push({ type: `tool-${block.name}`, toolCallId: block.id,
-							sourceMessageId: m.id, sourceContentIndex: contentIndex, pluginQuestion: annotation,
-							state: annotation.status === "posed" ? "input-available" : streamingMessage ? "input-streaming" : "output-error" });
+					const saved = archivedQuestion(m, contentIndex);
+					if (saved) {
+						rest.push({ type: "tool-archived", toolCallId: block.id, archivedQuestionId: saved.id, archived: archivedActivity(saved.prompt) });
 						continue;
 					}
 					const part = toolPartOf(block, live, streamingMessage);
-					const pluginProblem = pluginProblemForCall(messages, { messageId: m.id, contentIndex, toolCallId: block.id, toolName: block.name });
-					if (pluginProblem) { part.pluginProblem = pluginProblem; part.input = pluginProblem.input; }
 					if ((QUESTION_TOOLS as readonly string[]).includes(block.name)) {
 						part.sourceMessageId = m.id;
 						part.sourceContentIndex = contentIndex;
@@ -353,7 +345,6 @@ function toolPartOf(
 	const exec = live?.executions.get(block.id);
 	const isQuestion = isPlaceholderResultTool(block.name);
 	if (exec) {
-		if (exec.result) part.result = exec.result;
 		if (exec.isError) {
 			// An invalid call NEVER becomes input-available — the dock's mount
 			// gate keys on the clean execution end (the live modal-realism
@@ -390,7 +381,7 @@ function applyResultTo(part: LhViewPart | undefined, result: ToolResultMessage):
 		// AnsweredCard a null and crash the render (the live crash, 2026-09-26).
 		const tool = part.type.startsWith("tool-") ? part.type.slice("tool-".length) : part.type;
 		const isQuestion = isPlaceholderResultTool(tool);
-		if (!result.isError && ((isQuestion && result.details == null) || part.pluginProblem)) {
+		if (isQuestion && !result.isError && result.details == null) {
 			// The placeholder fork (fork 2) stands: the clean pose/ask ack carries
 			// no card data — NEVER output-available. But the call IS settled
 			// (the practice bug, 2026-10-05: this early-return left the part on
@@ -409,6 +400,12 @@ function applyResultTo(part: LhViewPart | undefined, result: ToolResultMessage):
 
 /** A marker's projected message (handoff/steers) or splice (plan block). */
 function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
+	if (marker.customType === "plugin-problem-submission" ||
+		(marker.customType === "subagent-steer" && (marker.details as { kind?: string } | null)?.kind === "plugin")) {
+		const saved = archivedActivity(undefined, marker.details);
+		out.push({ id: marker.id, role: "user", parts: [textPart(saved.text || "Saved activity unavailable"), ...saved.images.map(item => ({ ...item }))] });
+		return;
+	}
 	switch (marker.customType) {
 		case "graph-context": {
 			// The session's map context (owner, 2026-10-04): user-side —
@@ -459,10 +456,6 @@ function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
 				metadata: { subagentResult: meta },
 				parts: [textPart(marker.content), { type: "data-subagent-aborted", id: `sa_${marker.id}`, data: meta }],
 			});
-			return;
-		}
-		case "plugin-problem-submission": {
-			out.push({ id: marker.id, role: "user", parts: [{ type: "data-plugin-problem-submission", id: `ps_${marker.id}`, data: marker.details }] });
 			return;
 		}
 		case "practice-thinking": {

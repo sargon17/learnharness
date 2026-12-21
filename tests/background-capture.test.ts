@@ -386,14 +386,14 @@ test("named core captures retain session identity while awaited worker hooks fen
 	const record = readCapture(dir); assert.equal(record.role, "researcher"); assert.equal(record.runId, sessions[0]); assert.equal(record.request.turn, 2);
 });
 
-test("explicit plugin engines have native per-run sessions but no fabricated role capture even under all", async t => {
+test("explicit engines have native per-run sessions but no fabricated role capture even under all", async t => {
 	const dir = setup(t, "all");
 	const faux = createFauxCore({}); const sessions: Array<string | undefined> = [];
 	const engine: PiEngine = { model: faux.getModel(), streamFn: (selected, context, options) => {
 		sessions.push(options?.sessionId); return faux.streamSimple(selected, context, options);
 	} };
 	for (let i = 0; i < 2; i++) {
-		faux.setResponses([fauxAssistantMessage("Private plugin result.")]);
+		faux.setResponses([fauxAssistantMessage("Private result.")]);
 		await runSubagent([], { engine, chatId: "not-a-core-job", systemPrompt: "Plugin instructions", prompt: "Explicit task", maxTurns: 1 });
 	}
 	assert.equal(sessions.length, 2); assert.equal(typeof sessions[0], "string"); assert.notEqual(sessions[0], sessions[1]);

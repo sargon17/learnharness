@@ -5,7 +5,7 @@ in the style of [N3 Code](https://github.com/jasonkneen/n3code). The Electron
 build stays as it is and is still the Windows and Linux target.
 
 ```sh
-npm ci && npm run plugins:setup   # once per checkout
+npm ci   # once per checkout
 npm run native:mac                # web client + server payload + LearnHarness.app
 open dist-native/LearnHarness.app
 ```
@@ -50,8 +50,8 @@ LearnHarness.app/Contents
 ├── MacOS/lh-server           Bun executable (native/bun/main.mjs): host + server + workers + deps
 └── Resources
     ├── bridge.js             window.lh, injected at document start (main frame only)
-    └── server/               files the server reads: dist-client, prompts, core-plugins,
-                              plugin-authoring, scripts/plugin-loader.cjs, vendor/pdfjs-dist fonts
+    └── server/               files the server reads: dist-client, prompts,
+                              vendor/pdfjs-dist fonts
 ```
 
 Processes: the app, `lh-server` as the host (`native/host.cjs` with the
@@ -82,8 +82,6 @@ closes and the host stops the server and exits.
   and writes it with `fs.writeSync`.
 - `electron` is external: `headless.ts` must not bundle the npm package, which
   downloads Electron and re-runs `process.execPath`.
-- Plugin backends (`core-plugins/*/backend.cjs`, the user's plugins) still load
-  from disk at run time.
 - `LH_NATIVE_ROLE=selftest lh-server` checks the workers, the addons, pdfjs and
   (with `LH_SELFTEST_BROWSER=1`) a demo in the system Chrome. The build runs it.
 

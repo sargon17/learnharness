@@ -14,7 +14,7 @@ import test, { after, before } from "node:test";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import puppeteer from "puppeteer-core";
-import { apiRoutes, corePluginIds, ROOT, settingsSections } from "./manifest.mjs";
+import { apiRoutes, ROOT, settingsSections } from "./manifest.mjs";
 
 const STANDALONE = path.join(ROOT, "dist-server", "standalone");
 const GOLDEN = path.join(ROOT, "tests", "fixtures", "golden-data");
@@ -74,11 +74,6 @@ before(async () => {
 		throw new Error(`server not ready within 60 s\n${serverLog}`);
 	})();
 	await Promise.race([ready, exited]);
-	// Core plugins ship disabled; enable them so their views and settings exist.
-	for (const id of corePluginIds()) {
-		const response = await fetch(`${origin}/api/plugins/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: true }) });
-		assert.equal(response.status, 200, `enable core plugin ${id}`);
-	}
 	browser = await puppeteer.launch({
 		executablePath: browserPath, headless: true, userDataDir: path.join(home, "browser"),
 		args: ["--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-sync", "--no-first-run", "--disable-default-apps", "--window-size=1280,900"],
@@ -135,14 +130,9 @@ test("browser: pages render without errors", async (t) => {
 		["new practice session", "/chat/new?mode=practice", '[data-placeholder="What do you want to practice?"]'],
 		["seeded teach chat", `/chat/${CHATS.teach}`, '[data-testid="user-message"]'],
 		["seeded practice chat", `/chat/${CHATS.practice}`, '[data-testid="user-message"]'],
-		["plugin view (flashcards/library)", "/plugins/flashcards/library", "[data-plugin-view-scroll] > *:not([role])"],
 		["404", "/definitely/not/a/page", "text:This page could not be found."],
 	];
 	for (const [name, route, marker] of pages) await t.test(name, () => visit(route, marker));
-	await t.test("plugin view title", async () => {
-		await visit("/plugins/flashcards/library", "[data-plugin-chrome-title]");
-		assert.equal(await page.$eval("[data-plugin-chrome-title]", (el) => el.textContent), "Flashcards");
-	});
 });
 
 test("browser: Explore opens sessions, new topics and the graph", async () => {
@@ -217,7 +207,7 @@ test("browser: unfiled threads have a single inset and the session header stays 
 		return [title.getBoundingClientRect().left - el.closest("section").getBoundingClientRect().left,
 			getComputedStyle(title).fontSize, Boolean(el.title), el.getAttribute("aria-label") === el.title];
 	}), [12, "14px", true, true]);
-	assert.deepEqual(await page.$eval("[data-plugin-chrome-title]", el => {
+	assert.deepEqual(await page.$eval("[data-session-title]", el => {
 		const style = getComputedStyle(el);
 		return [style.fontSize, style.fontWeight];
 	}), ["14px", "600"]);
@@ -345,11 +335,8 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 	await page.keyboard.up("Control");
 	await page.waitForSelector('[data-testid="settings-dialog"]');
 	const navIds = await page.$$eval('[data-testid^="settings-nav-"]', (els) => els.map((el) => el.getAttribute("data-testid").slice("settings-nav-".length)));
+	assert.ok(!navIds.some(id => id.includes("plugin")));
 	for (const id of settingsSections()) assert.ok(navIds.includes(id), `settings section "${id}" missing from the nav (have ${navIds})`);
-	for (const id of corePluginIds()) {
-		// A plugin only gets its own section when it contributes settings; require the core ones the app lists today.
-		if (["flashcards", "drawing-pad"].includes(id)) assert.ok(navIds.includes(`plugin:${id}`), `plugin settings section for ${id} missing`);
-	}
 	for (const id of navIds) {
 		await page.click(`[data-testid="settings-nav-${id}"]`);
 		if (settingsSections().includes(id)) await page.waitForSelector(`[data-testid="section-${id}"]`);
@@ -738,7 +725,14 @@ test("browser: Map keeps the practice draft and picks through concept navigation
 				const left = Math.round(rect.width / 2 + radius * Math.cos(angle));
 				const top = Math.round(320 + radius * Math.sin(angle));
 				canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: rect.x + left, clientY: rect.y + top }));
-				if (canvas.style.cursor === "pointer") return { left, top };
+				if (canvas.style.cursor === "pointer" && document.elementFromPoint(rect.x + left, rect.y + top) === canvas) {
+					// Prefer a point inside the hit area, away from a moving edge.
+					const inside = [[3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dy]) => {
+						canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: rect.x + left + dx, clientY: rect.y + top + dy }));
+						return canvas.style.cursor === "pointer";
+					});
+					if (inside) return { left, top };
+				}
 			}
 		}
 	});
@@ -792,5 +786,42 @@ test("browser: Map keeps the practice draft and picks through concept navigation
 		const rect = button.getBoundingClientRect();
 		return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
 	});
+	assert.deepEqual(problems, []);
+});
+
+test("browser: archived lessons remain readable and unfinished activities leave the composer free", async () => {
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
+	chat.id = "chat_archived_01234567";
+	chat.title = "Understanding binary search";
+	const assistant = chat.messages.find(m => m.role === "assistant");
+	const pose = (id, question) => ({
+		...assistant, id, stopReason: "toolUse",
+		content: [{ type: "toolCall", id, name: "code_question", arguments: { hidden: "PRIVATE_PAYLOAD" } }],
+		lhQuestions: { 0: { pluginId: "coding-questions", questionId: id, input: { question } } },
+	});
+	const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
+	chat.messages = [
+		{ id: "request", role: "user", content: "How do I search a sorted list?", timestamp: 1 },
+		{ ...assistant, id: "explanation", content: [{ type: "text", text: "Binary search compares the target with the middle element. Each comparison rules out half of the remaining list." }] },
+		pose("answered", "How would you calculate the middle index?"),
+		{ role: "toolResult", id: "answer", toolCallId: "answered", toolName: "code_question", content: [], isError: false, timestamp: 2,
+			details: { kind: "plugin-question", questionId: "answered", answer: "mid = low + (high - low) // 2", thinking: "The offset keeps the index within the current interval.", images: { answer: [image] } } },
+		pose("pending", "What changes if the target is greater than the middle element?"),
+	];
+	const file = path.join(home, "data", "chats", chat.id + ".json");
+	const original = JSON.stringify(chat);
+	fs.writeFileSync(file, original);
+	await visit("/chat/" + chat.id, "[data-testid=archived-activity]");
+	const text = await page.$$eval("[data-testid=archived-activity]", els => els.map(el => el.innerText));
+	assert.equal(text.length, 2);
+	assert.match(text[0], /mid = low/);
+	assert.match(text[1], /target is greater/);
+	assert.ok(!text.join("").includes("PRIVATE_PAYLOAD"));
+	await page.waitForFunction(() => document.querySelector("[data-testid=archived-activity] img")?.naturalWidth === 1);
+	const editor = '[data-testid=composer] [contenteditable=true]';
+	await page.click(editor);
+	await page.keyboard.type("Continue with a worked example");
+	assert.match(await page.$eval(editor, el => el.innerText), /worked example/);
+	assert.equal(fs.readFileSync(file, "utf8"), original);
 	assert.deepEqual(problems, []);
 });

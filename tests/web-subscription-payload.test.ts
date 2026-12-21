@@ -15,7 +15,6 @@ for (const name of ["chatgpt-credentials.json", "github-copilot-credentials.json
 			writeFileSync(path.join(root, "dist-client", "index.html"), "<html></html>");
 			writeFileSync(path.join(root, "dist-client", secret), "fixture-not-real-credentials", { mode: 0o600 });
 			mkdirSync(path.join(root, "scripts"));
-			copyFileSync(new URL("../scripts/plugin-loader.cjs", import.meta.url), path.join(root, "scripts", "plugin-loader.cjs"));
 			await assert.rejects(
 				buildServer({ root, bundle: (standalone: string) => { writeFileSync(path.join(standalone, "server.mjs"), "// fixture"); return { externals: [] }; } }),
 				(error: Error) => error instanceof PayloadRefusal && error.message.includes(`REFUSING: standalone contains dist-client/${secret}`),

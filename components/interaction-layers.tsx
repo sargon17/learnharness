@@ -5,7 +5,6 @@ import {
 	useSyncExternalStore, type ReactNode, type RefObject,
 } from "react";
 
-import { capturePluginQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 
 export type LayerKind = "modal" | "popup" | "view";
 export type CloseReason = "escape" | "backdrop" | "outside" | "return-to" | "action" | "dismiss";
@@ -358,7 +357,6 @@ export function createInteractionLayers() {
 			// Observe original ownership for action shortcuts too: a leaf closing
 			// a foreground must not expose the background to the same key.
 			snapshotEscape(event);
-			capturePluginQuestionKey(event);
 			if (event.key === "Tab") event.preventDefault();
 		},
 		getEventOwner(event: KeyEvent): InteractionLayer | null { return snapshotEscape(event).owner; },
@@ -375,7 +373,7 @@ export function createInteractionLayers() {
 			const snapshot = snapshotEscape(event);
 			if (snapshot.dispatched) return null;
 			snapshot.dispatched = true;
-			if (event.defaultPrevented || snapshot.claimed || pluginQuestionKeySuppressed(event)) return null;
+			if (event.defaultPrevented || snapshot.claimed) return null;
 			if (!snapshot.owner) return null;
 			snapshot.claimed = true;
 			event.preventDefault();

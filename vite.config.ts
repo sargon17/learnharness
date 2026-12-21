@@ -33,7 +33,7 @@ export default defineConfig({
 			allow: ["client", "components", "lib", "public", "src", "node_modules", "config.ts", "index.html"].map((entry) => path.join(import.meta.dirname, entry)),
 			deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/auth.json*", "**/*credentials*.json*", "**/data/**", "**/src/{server,agent,store,http}/**"],
 		},
-		// Server code, generated plugin packages and user data never reach the client graph.
-		watch: { ignored: ["**/data/**", "**/dist/**", "**/dist-client/**", "**/dist-server/**", "**/core-plugins/**", "**/.fresh-data/**", "**/src/{server,agent,store,http}/**", "**/app/api/**", "**/tests/**", "**/docs/**", "**/electron/**"] },
+		// Server code and user data never reach the client graph.
+		watch: { ignored: ["**/data/**", "**/dist/**", "**/dist-client/**", "**/dist-server/**", "**/.fresh-data/**", "**/src/{server,agent,store,http}/**", "**/app/api/**", "**/tests/**", "**/docs/**", "**/electron/**"] },
 	},
 });

@@ -10,7 +10,7 @@ const ok = () => new Response("ok");
 const table: RouteEntry[] = [
 	{ pattern: "/api/settings", load: async () => ({ GET: ok, POST: ok, PUT: ok, PATCH: ok, DELETE: ok }) },
 	{ pattern: "/api/events", load: async () => ({ GET: ok }) },
-	{ pattern: "/api/plugins/[id]/documents/markdown", load: async () => ({ POST: ok }) },
+	{ pattern: "/api/documents/[id]/markdown", load: async () => ({ POST: ok }) },
 ];
 const appWith = (env: Record<string, string | undefined>) => createApp({ routes: table, env: () => env });
 const desktopEnv = { LH_DESKTOP_SERVER: "1", LH_DESKTOP_API_SECRET: secret };
@@ -39,9 +39,9 @@ test("desktop mode: wrong, empty, doubled, short-secret and missing-server-secre
 	assert.equal((await appWith(short).request(origin + "/api/events", { headers: { [HEADER]: "short" } })).status, 403);
 });
 
-test("the streamed plugin document route is gated too (Next exempted it from Proxy only)", async () => {
+test("a streamed document request also requires desktop authorization", async () => {
 	const app = appWith(desktopEnv);
-	const url = origin + "/api/plugins/p1/documents/markdown";
+	const url = origin + "/api/documents/p1/markdown";
 	assert.equal((await app.request(url, { method: "POST", body: "# x" })).status, 403);
 	assert.equal((await app.request(url, { method: "POST", body: "# x", headers: { [HEADER]: secret } })).status, 200);
 });

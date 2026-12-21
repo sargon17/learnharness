@@ -83,8 +83,8 @@ it("a covered Settings recorder ignores child keys/Escape, and resumes recording
 		const [child, setChild] = React.useState(false); openChild = () => setChild(true);
 		return <HostDialog open layerId="settings" onClose={() => { parentCloses++; return "blocked"; }}>
 			<h2>Settings</h2><KeyboardSection />
-			<HostDialog open={child} layerId="plugin-dialog" onClose={() => { childCloses++; setChild(false); return "closed"; }}>
-				<h2 data-testid="child-heading">Plugin dialog</h2>
+			<HostDialog open={child} layerId="child-dialog" onClose={() => { childCloses++; setChild(false); return "closed"; }}>
+				<h2 data-testid="child-heading">Child dialog</h2>
 			</HostDialog>
 		</HostDialog>;
 	}

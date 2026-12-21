@@ -130,11 +130,11 @@ describe("interaction layer ordering and close ownership", () => {
 		assert.equal(store.getTopLayer()?.id, "menu");
 	});
 
-	it("visual ancestry is not lifetime ownership: removing a plugin does not destroy Settings", () => {
+	it("visual ancestry is not lifetime ownership: removing a parent does not destroy Settings", () => {
 		const { store, add } = fixture();
-		const plugin = add("plugin", "modal");
-		add("settings", "modal", "plugin");
-		plugin.unregister();
+		const parent = add("parent", "modal");
+		add("settings", "modal", "parent");
+		parent.unregister();
 		assert.equal(store.getActiveModal()?.id, "settings");
 		assert.equal(store.isLayerEligible("settings"), true);
 	});

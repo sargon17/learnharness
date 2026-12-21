@@ -1,9 +1,8 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { PiEngine } from "../agent/models.ts";
 import { detectSupportedImageMimeType, processImage } from "../agent/image-processing/index.ts";
-import { validatePluginSubmissionImageArray, validatePluginSubmissionImages, type PluginSubmissionImages } from "../core/plugin-submissions.ts";
+import { validateSubmissionImageArray, validateSubmissionImages, type SubmissionImages } from "../core/submission-images.ts";
 import { ChatInputError } from "../core/input-events.ts";
-import { preparePluginProblemSubmissionImages, type PluginProblemSubmissionImages } from "../core/plugin-submissions.ts";
 
 type ImageEngine = Pick<PiEngine, "model">;
 
@@ -22,7 +21,7 @@ export async function prepareSubmissionImages(
 	engine: ImageEngine,
 ): Promise<ImageContent[] | undefined> {
 	if (images === undefined) return undefined;
-	try { images = validatePluginSubmissionImageArray(images); }
+	try { images = validateSubmissionImageArray(images); }
 	catch (error) { throw new ChatInputError(error instanceof Error ? error.message : "Invalid submitted images"); }
 	if (images.length === 0) return undefined;
 	if (!engine.model.input.includes("image")) throw new ChatInputError("The selected model does not support images. Your input has been kept.");
@@ -54,20 +53,12 @@ export async function prepareSubmissionImages(
 	return prepared;
 }
 
-export async function prepareProblemSubmissionImageChannels(images: PluginProblemSubmissionImages | undefined, engine: ImageEngine): Promise<PluginProblemSubmissionImages | undefined> {
-	if (images === undefined) return undefined;
-	try { images = preparePluginProblemSubmissionImages(images); }
-	catch { throw new ChatInputError("Invalid problem submission images"); }
-	const [submission, thinking] = await Promise.all([prepareSubmissionImages(images.submission, engine), prepareSubmissionImages(images.thinking, engine)]);
-	return submission || thinking ? { ...(submission ? { submission } : {}), ...(thinking ? { thinking } : {}) } : undefined;
-}
-
 export async function prepareSubmissionImageChannels(
-	images: PluginSubmissionImages | undefined,
+	images: SubmissionImages | undefined,
 	engine: ImageEngine,
-): Promise<PluginSubmissionImages | undefined> {
+): Promise<SubmissionImages | undefined> {
 	if (images === undefined) return undefined;
-	try { images = validatePluginSubmissionImages(images); }
+	try { images = validateSubmissionImages(images); }
 	catch (error) { throw new ChatInputError(error instanceof Error ? error.message : "Invalid submitted image channels"); }
 	// Start all preparations synchronously so every channel is captured before
 	// processing yields; even direct server callers cannot mutate later ones.

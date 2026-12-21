@@ -1,10 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { apiRequestRefusal } from "../server/desktop-access.ts";
 
-/** The proxy.ts policy as Hono middleware: every method on every /api path,
- * SSE and the streamed plugin-document route included. (Next exempted that
- * route from Proxy only to avoid its truncated body clone; it re-checks in its
- * handler, and Hono has no such clone, so the gate simply covers it.) The
+/** The proxy.ts policy as Hono middleware: every method on every /api path including SSE. The
  * policy itself is apiRequestRefusal; env is read per request. */
 export function apiAccessGate(env: () => Record<string, string | undefined> = () => process.env): MiddlewareHandler {
 	return async (c, next) => {
