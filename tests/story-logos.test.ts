@@ -16,10 +16,21 @@ test("only catalog matches leave the server, concurrent lookups share downloads,
 	t.mock.method(globalThis, "fetch", async (url: string) => {
 		calls.push(url);
 		if (offline) throw Error("offline");
-		if (url.endsWith("prefix=logos")) return Response.json({ uncategorized: ["nodejs", "nodejs-icon", "postgresql", "other"] });
-		const svg = url.endsWith("nodejs-icon.svg")
-			? '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="6"/></svg>'
-			: '<svg><image href="file:///not-allowed"/></svg>';
+		if (url.endsWith("/data/simple-icons.json"))
+			return Response.json([
+				{ title: "Node.js", slug: "nodedotjs" },
+				{ title: "PostgreSQL", slug: "postgresql" },
+				{ title: "Private", slug: "../private" },
+			]);
+		if (url.endsWith("/devicon.json"))
+			return Response.json([
+				{ name: "nodejs", versions: { svg: ["plain"] } },
+				{ name: "matlab", versions: { svg: ["plain"] } },
+				{ name: "other", versions: { svg: ["original"] } },
+			]);
+		const svg = url.endsWith("postgresql.svg")
+			? '<svg><image href="file:///not-allowed"/></svg>'
+			: '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="6"/></svg>';
 		return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
 	});
 	const get = createStoryLogos(dir);
@@ -27,17 +38,22 @@ test("only catalog matches leave the server, concurrent lookups share downloads,
 	assert.ok(a);
 	assert.equal(a.subarray(1, 4).toString(), "PNG");
 	assert.deepEqual(a, b);
-	for (const name of ["My personal lesson", "../nodejs", "https://example.com", "Node.js API", "constructor"])
+	const base = "https://cdn.jsdelivr.net/npm/";
+	const simple = base + "simple-icons@latest";
+	const plain = base + "devicon@latest";
+	assert.deepEqual(calls, [simple + "/data/simple-icons.json", simple + "/icons/nodedotjs.svg"]);
+	assert.ok(await get("MATLAB"));
+	for (const name of ["My personal lesson", "../nodejs", "https://example.com", "Node.js API", "constructor", "Private", "other"])
 		assert.equal(await get(name), undefined);
-	assert.deepEqual(calls, ["https://api.iconify.design/collection?prefix=logos", "https://api.iconify.design/logos/nodejs-icon.svg"]);
-	await assert.rejects(get("Postgres"), /Invalid logo/);
+	assert.deepEqual(calls.slice(2), [plain + "/devicon.json", plain + "/icons/matlab/matlab-plain.svg"]);
+	assert.equal(await get("Postgres"), undefined);
 	assert.ok(calls.at(-1)?.endsWith("/postgresql.svg"));
 	offline = true;
 	assert.deepEqual(await createStoryLogos(dir)("Node.js"), a);
-	assert.equal(calls.length, 3);
-	await utimes(path.join(dir, "catalog.json"), 0, 0);
+	assert.equal(calls.length, 5);
+	for (const name of ["catalog.json", "nodedotjs.png"]) await utimes(path.join(dir, "simple-icons", name), 0, 0);
 	assert.deepEqual(await createStoryLogos(dir)("Node.js"), a);
-	assert.equal(calls.length, 4);
+	assert.equal(calls.length, 7);
 	assert.equal(await createStoryLogos(path.join(dir, "empty"))("Node.js"), undefined);
 });
 test("flow and pair labels keep fallback icons and independent logo slots on changes", () => {

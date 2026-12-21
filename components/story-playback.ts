@@ -3,31 +3,33 @@ import { createStage, storyPaletteVars, type RGB, type StoryPalette, type StoryS
 import { colorStoryCode } from "@/lib/story-syntax";
 import type { StoryFeed } from "@/lib/story-feed";
 
-// Only replace the generic icon once the local PNG loads. Each label version
-// has its own slot so later changes and replay cannot inherit a stale logo.
+// A transparent PNG supplies only the silhouette. The label's current color
+// follows narration and theme changes without fetching or recoloring the asset.
+let logoId = 0;
 function loadLogos(root: Element) {
+	const ns = "http://www.w3.org/2000/svg";
 	for (const slot of root.querySelectorAll("[data-story-logo]")) {
 		const name = slot.getAttribute("data-story-logo")!;
 		slot.removeAttribute("data-story-logo");
-		const image = document.createElementNS("http://www.w3.org/2000/svg", "image");
+		const mask = document.createElementNS(ns, "mask");
+		mask.id = "story-logo-" + logoId++;
+		mask.style.maskType = "alpha";
+		const image = document.createElementNS(ns, "image");
 		image.setAttribute("width", "24");
 		image.setAttribute("height", "24");
-		image.setAttribute("visibility", "hidden");
 		image.onload = () => {
-			const backing = document.createElementNS(image.namespaceURI, "rect");
-			backing.setAttribute("x", "-2");
-			backing.setAttribute("y", "-2");
-			backing.setAttribute("width", "28");
-			backing.setAttribute("height", "28");
-			backing.setAttribute("rx", "5");
-			backing.setAttribute("fill", "#fff");
-			backing.setAttribute("stroke", "none");
-			slot.firstElementChild?.replaceWith(backing);
-			image.removeAttribute("visibility");
+			const ink = document.createElementNS(ns, "rect");
+			ink.setAttribute("width", "24");
+			ink.setAttribute("height", "24");
+			ink.setAttribute("fill", "currentColor");
+			ink.setAttribute("stroke", "none");
+			ink.setAttribute("mask", "url(#" + mask.id + ")");
+			slot.firstElementChild?.replaceWith(ink);
 		};
-		image.onerror = () => image.remove();
-		slot.append(image);
-		image.setAttribute("href", "/api/story-logo?name=" + encodeURIComponent(name));
+		image.onerror = () => mask.remove();
+		mask.append(image);
+		slot.append(mask);
+		image.setAttribute("href", "/api/story-logo?style=mono&name=" + encodeURIComponent(name));
 	}
 }
 

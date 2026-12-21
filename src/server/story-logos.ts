@@ -3,11 +3,12 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { PATHS } from "../../config.ts";
 
-const origin = "https://api.iconify.design";
+const origin = "https://cdn.jsdelivr.net/npm";
+const day = 86400000;
 const aliases = new Map(
 	Object.entries({
 		reactjs: "react",
-		vuejs: "vue",
+		vue: "vuejs",
 		node: "nodejs",
 		postgres: "postgresql",
 		js: "javascript",
@@ -16,17 +17,31 @@ const aliases = new Map(
 		golang: "go",
 		mongo: "mongodb",
 		py: "python",
-		"c++": "c-plusplus",
-		"c#": "c-sharp",
+		aws: "amazonwebservices",
+		kafka: "apachekafka",
+		gemini: "googlegemini",
+		bash: "gnubash",
+		"c#": "csharp",
 	}),
 );
-const validId = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const keyOf = (label: string) => label.trim().toLowerCase().replace(/\.js$/, "js").replace(/\s+/g, "");
+type Source = "simple-icons" | "devicon";
 
-// Match a whole label only. Never send the label, a search query or an arbitrary URL to Iconify.
-function match(label: string, ids: Set<string>) {
-	const key = label.trim().toLowerCase().replace(/\.js$/, "js").replace(/\s+/g, "-");
-	const name = aliases.get(key) ?? key;
-	return [name + "-icon", name].find((id) => ids.has(id));
+// Index published names locally. Only a validated catalog ID can become a URL or file name.
+function parseIndex(source: Source, raw: string) {
+	const entries = JSON.parse(raw);
+	if (!Array.isArray(entries)) throw Error("Invalid logo catalog");
+	const ids = new Map<string, string>();
+	for (const entry of entries) {
+		const simple = source === "simple-icons";
+		if (!simple && !entry.versions?.svg?.includes("plain")) continue;
+		const id = simple ? entry.slug : entry.name;
+		if (typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,80}$/.test(id)) continue;
+		ids.set(id, id);
+		if (simple && typeof entry.title === "string") ids.set(keyOf(entry.title), id);
+	}
+	if (!ids.size) throw Error("Empty logo catalog");
+	return ids;
 }
 
 async function download(url: string, type: string) {
@@ -39,7 +54,7 @@ async function download(url: string, type: string) {
 		const { done, value } = await reader.read();
 		if (done) break;
 		size += value.length;
-		if (size > 256 * 1024) {
+		if (size > (type === "application/json" ? 1024 * 1024 : 256 * 1024)) {
 			await reader.cancel();
 			throw Error("Oversized logo resource");
 		}
@@ -59,11 +74,14 @@ async function rasterize(svg: string) {
 	return (await renderAsync(svg, { font, fitTo: { mode: width >= height ? "width" : "height", value: 192 } })).asPng();
 }
 
-export function createStoryLogos(dir: string) {
+function collection(root: string, source: Source) {
+	const dir = path.join(root, source);
+	const base = origin + "/" + source + "@latest";
+	const catalogUrl = base + (source === "simple-icons" ? "/data/simple-icons.json" : "/devicon.json");
 	const file = path.join(dir, "catalog.json");
-	let catalog: Promise<Set<string>> | undefined;
+	let catalog: Promise<Map<string, string>> | undefined;
 	let expires = 0;
-	const pending = new Map<string, Promise<Buffer>>();
+	const pending = new Map<string, Promise<Buffer | undefined>>();
 	async function save(target: string, data: string | Buffer) {
 		await mkdir(dir, { recursive: true });
 		const temp = target + "." + randomUUID();
@@ -71,20 +89,10 @@ export function createStoryLogos(dir: string) {
 		await rename(temp, target);
 	}
 	async function index() {
-		const parse = (raw: string) => {
-			const { uncategorized } = JSON.parse(raw);
-			if (
-				!Array.isArray(uncategorized) ||
-				!uncategorized.length ||
-				!uncategorized.every((id) => typeof id === "string" && validId.test(id))
-			)
-				throw Error("Invalid catalog");
-			return new Set<string>(uncategorized);
-		};
-		let cached: Set<string> | undefined;
+		let cached: Map<string, string> | undefined;
 		try {
-			cached = parse(await readFile(file, "utf8"));
-			const freshUntil = (await stat(file)).mtimeMs + 86400000;
+			cached = parseIndex(source, await readFile(file, "utf8"));
+			const freshUntil = (await stat(file)).mtimeMs + day;
 			if (freshUntil > Date.now()) {
 				expires = freshUntil;
 				return cached;
@@ -93,26 +101,28 @@ export function createStoryLogos(dir: string) {
 			/* No usable disk index yet. */
 		}
 		try {
-			const raw = await download(origin + "/collection?prefix=logos", "application/json");
-			const ids = parse(raw);
+			const raw = await download(catalogUrl, "application/json");
+			const ids = parseIndex(source, raw);
 			await save(file, raw).catch(() => {});
-			expires = Date.now() + 86400000;
+			expires = Date.now() + day;
 			return ids;
 		} catch {
 			expires = Date.now() + 60000;
-			return cached ?? new Set<string>();
+			return cached ?? new Map<string, string>();
 		}
 	}
 	async function load(id: string) {
 		const target = path.join(dir, id + ".png");
+		const cached = await readFile(target).catch(() => undefined);
+		if (cached && (await stat(target)).mtimeMs + 7 * day > Date.now()) return cached;
+		const asset = source === "simple-icons" ? id + ".svg" : id + "/" + id + "-plain.svg";
 		try {
-			return await readFile(target);
+			const png = await rasterize(await download(base + "/icons/" + asset, "image/svg+xml"));
+			await save(target, png).catch(() => {});
+			return png;
 		} catch {
-			/* First use. */
+			return cached;
 		}
-		const png = await rasterize(await download(origin + "/logos/" + id + ".svg", "image/svg+xml"));
-		await save(target, png).catch(() => {});
-		return png;
 	}
 	return async (label: string) => {
 		if (!label || label.length > 64) return;
@@ -120,7 +130,9 @@ export function createStoryLogos(dir: string) {
 			expires = Infinity;
 			catalog = index();
 		}
-		const id = match(label, await catalog);
+		const ids = await catalog;
+		const key = keyOf(label);
+		const id = ids.get(key) ?? ids.get(aliases.get(key) ?? "");
 		if (!id) return;
 		if (!pending.has(id))
 			pending.set(
@@ -130,4 +142,10 @@ export function createStoryLogos(dir: string) {
 		return pending.get(id);
 	};
 }
+export function createStoryLogos(dir: string) {
+	const simple = collection(dir, "simple-icons");
+	const plain = collection(dir, "devicon");
+	return async (label: string) => (await simple(label)) ?? plain(label);
+}
+
 export const storyLogo = createStoryLogos(path.join(PATHS.data, "story-logos"));

@@ -61,7 +61,7 @@ All three platforms support in-app updates.
 
 - **Your keys and models.** No LearnHarness subscription or markup. Billing depends on your provider, CLI configuration, subscription, or local setup. The live cost meter estimates known API costs, not subscription, CLI, or custom-endpoint charges.
 - **Local storage.** Your chats, graph, settings, and API keys live on your machine. Learning records are plain files you can inspect.
-- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Story diagrams fetch a logo catalog and matching logo IDs from Iconify. The app caches the images locally and keeps lesson text on your device for these lookups. Local storage does not mean offline processing.
+- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Story diagrams fetch Simple Icons and Devicon catalogs and matching monochrome logos from jsDelivr. The app caches the images locally and keeps lesson text on your device for these lookups. Local storage does not mean offline processing.
 - **Inspectable behavior.** System prompts are visible and editable. The app is open source under the AGPL-3.0 license.
 
 ## Development and support
