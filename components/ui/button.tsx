@@ -1,6 +1,6 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Slot } from "radix-ui"
+import { Button as ButtonPrimitive } from "@base-ui/react/button"
 
 import { cn } from "@/lib/utils"
 export interface ButtonColorState {
@@ -94,18 +94,20 @@ function Button({
     asChild?: boolean
     colors?: ButtonColors
   }) {
-  const Comp = asChild ? Slot.Root : "button"
+  const { children, ...buttonProps } = props
   const customColors = variant === "custom" ? customButtonColors(colors) : undefined
 
   return (
-    <Comp
+    <ButtonPrimitive
+      render={asChild ? React.Children.only(children) as React.ReactElement : undefined}
+      nativeButton={!asChild || (React.isValidElement(children) && children.type === "button")}
       data-slot="button"
       data-variant={variant}
       data-size={size}
       className={cn(buttonVariants({ variant, size }), customColors?.classes, className)}
       style={customColors ? { ...customColors.style, ...style } : style}
-      {...props}
-    />
+      {...buttonProps}
+    >{asChild ? undefined : children}</ButtonPrimitive>
   )
 }
 

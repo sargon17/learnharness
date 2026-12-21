@@ -90,9 +90,9 @@
 	position: absolute;
 	width: 180px;
 	height: 88px;
-	background: var(--card);
+	background: var(--background);
 	border: 1px solid var(--border);
-	border-radius: 12px;
+	border-radius: 8px;
 	padding: 10px 14px;
 	text-align: left;
 	overflow-wrap: anywhere;
@@ -150,7 +150,7 @@
 	min-width: 40px;
 	width: 100%;
 	flex: 1;
-	accent-color: var(--sim-one);
+	accent-color: var(--foreground);
 }
 .simulation :is(summary, button, select) {
 	cursor: pointer;
@@ -160,9 +160,9 @@
 }
 .sim-stage,
 .sim-preview {
-	background: var(--card);
+	background: var(--background);
 	border: 1px solid var(--border);
-	border-radius: 12px;
+	border-radius: 8px;
 	padding: 12px;
 }
 .sim-preview {

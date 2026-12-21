@@ -312,6 +312,9 @@ export function Chat({
 	// must not churn), and the sidebar patch is instant via the window event —
 	// its 2.5s poll is only a backstop.
 	const [titleText, setTitleText] = useState(title);
+	// The first prompt doubles as the title until a session is named.
+	const opening = messages[0];
+	const promptTitle = opening?.role === "user" && opening.parts.find(part => part.type === "text")?.text?.trim();
 	const [renaming, setRenaming] = useState(false);
 	const [titleDraft, setTitleDraft] = useState("");
 	const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -1574,7 +1577,10 @@ export function Chat({
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0">
-						<div data-session-find-root="" data-session-messages="" className={cn(COLUMN, "flex flex-col gap-12 pt-4", !inlineInput && "flex-1")}>
+						<div data-session-find-root="" data-session-messages="" className={cn(COLUMN, "flex flex-col gap-8 pt-4", !inlineInput && "flex-1")}>
+							{opening && titleText && promptTitle !== titleText.trim() && (
+								<h1 className="font-ui text-[28px] font-[560] leading-tight tracking-[-.04em] break-words">{titleText}</h1>
+							)}
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
@@ -1670,7 +1676,7 @@ export function Chat({
 										    inset (the band is the authorship mark against the agent's
 										    transparent prose). The "You" label stays — one register
 										    with the thinking labels. */
-										className="w-full border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card py-1 pl-[14px] pr-4 font-ui text-xs"
+										className="w-full border-l-2 border-border py-1 pl-4 pr-4 font-ui text-xs"
 									>
 												{/* The rail GROUPS (owner round 4, 2026-10-05): the YOU heading
 												    sits INSIDE the rail, same mono-xs register and same 1ch

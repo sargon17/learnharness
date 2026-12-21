@@ -381,7 +381,7 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label="Settings"
 			data-testid="settings-dialog"
-			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl font-ui border border-border bg-card shadow-xl"
+			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-background font-ui shadow-lg"
 			onClick={(e) => e.stopPropagation()}
 		>
 			{/* Dialog header. */}
@@ -418,7 +418,7 @@ export function SettingsDialogBody({
 					ref={navRef}
 					aria-label="Settings sections"
 					data-testid="settings-nav"
-					className="flex shrink-0 gap-1 overflow-x-auto border-b border-border p-2 md:w-48 md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
+					className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card p-2 md:w-48 md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
 				>
 					{SECTIONS.map(({ id, label, icon: Icon }) => (
 						<button

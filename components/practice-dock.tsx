@@ -113,10 +113,10 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onColla
 	/* ── the expanded form ── */
 	return (
 		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId}
-			className={lab ? "rounded-2xl border bg-card" : undefined}>
+			className={lab ? "rounded-xl bg-accent/60" : undefined}>
 			{lab ? (
 				<button type="button" aria-label="Your thinking" aria-expanded={expanded} onClick={expanded ? onCollapse : onExpand}
-					className="flex w-full items-center gap-2 rounded-2xl px-4 py-3.5 text-sm hover:bg-accent/50">
+					className="flex w-full items-center gap-2 rounded-xl px-4 py-3.5 text-sm hover:bg-accent/50">
 					<PencilLine className="size-4 text-muted-foreground" />
 					<span className="shrink-0 font-medium">Your thinking</span>
 					{!expanded && <span className="truncate text-muted-foreground">{thinking}</span>}

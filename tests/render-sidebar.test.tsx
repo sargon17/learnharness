@@ -41,14 +41,14 @@ describe("SessionRow", () => {
 		for (const compact of [false, true]) {
 			const html = renderToStaticMarkup(<SessionRow chat={chat} active={false} compact={compact} onOpen={() => {}} />);
 			assert.match(html, /padding-left:12px/);
-			assert.match(html, /font-ui text-base[^>]*>Test session/);
+			assert.match(html, /font-ui text-sm[^>]*>Test session/);
 			assert.match(html, /hover:bg-/);
 			if (compact) assert.match(html, /\bh-8\b/);
 			for (const attr of ["title", "aria-label"]) {
 				assert.ok(html.includes(`${attr}="Test session · Waiting for input · 2026-01-02"`));
 			}
 			assert.equal(html.replace(/<[^>]*>/g, ""), chat.title);
-			assert.match(html, /data-testid="session-dot"[^>]*size-1.5[^>]*bg-warning[^>]*><\/span><\/button>/);
+			assert.match(html, /data-testid="session-dot"[^>]*size-1.5[^>]*bg-foreground[^>]*><\/span><\/button>/);
 		}
 	});
 
@@ -60,11 +60,11 @@ describe("SessionRow", () => {
 		}
 	});
 
-	it("shows one blue dot during work, including when a pending question is still present", () => {
+	it("shows one muted dot during work, including when a pending question is still present", () => {
 		for (const compacting of [false, true]) {
 			const html = render(item({ busy: true, compacting, pendingQuestion: true }));
 			assert.equal(html.match(/session-dot/g)?.length, 1);
-			assert.match(html, /bg-blue-500/);
+			assert.match(html, /bg-muted-foreground animate-pulse motion-reduce:animate-none/);
 			assert.ok(html.includes(compacting ? "Compacting context" : "Working"));
 			assert.doesNotMatch(html, /Waiting for input|braille-spinner/);
 		}
@@ -133,6 +133,6 @@ describe("SessionRow mode and status", () => {
 	it("a practice row with a posed problem says the problem is waiting", () => {
 		const html = render(item({ kind: "practice", pendingProblem: true }));
 		assert.match(html, /Problem waiting ·/);
-		assert.match(html, /bg-warning/);
+		assert.match(html, /bg-foreground/);
 	});
 });

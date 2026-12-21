@@ -148,11 +148,16 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 		mode: "dark",
 		builtin: true,
 		colors: {
-			background: "#141414", surface: "#1c1c1c", border: "#434343", text: "#e6e6e6", textMuted: "#8d8d8d",
+			background: "#141414", surface: "#1c1c1c", border: "#323232", text: "#e6e6e6", textMuted: "#aaaaaa",
 			accent: "#8d8d8d", bold: "#e6e6e6", italic: "#e6e6e6", code: "#e6e6e6",
 			error: "#ef4444", success: "#22c55e", warning: "#f59e0b",
 		},
 	},
+	builtin("Index Light", "light", {
+		background: "#ffffff", surface: "#fafafa", border: "#e7e7e7", text: "#202020", textMuted: "#686868",
+		accent: "#525252", bold: "#202020", italic: "#202020", code: "#202020",
+		error: "#b42318", success: "#21704b", warning: "#855300",
+	}),
 	builtin("Catppuccin Latte", "light", {
 		background: "#eff1f5", surface: "#e6e9ef", border: "#ccd0da", text: "#4c4f69", textMuted: "#6c6f85",
 		accent: "#8839ef", bold: "#7287fd", italic: "#ea76cb", code: "#fe640b",

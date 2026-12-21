@@ -218,7 +218,7 @@ export function ComposerModelMenu({ models, selected, level, session, unavailabl
 											}
 										}}
 										onClick={() => { toggleFavorite(model); search.current?.focus(); }}>
-										<Star className={cn("size-3.5", starred && "fill-current text-amber-500")} />
+										<Star className={cn("size-3.5", starred && "fill-current text-foreground")} />
 									</button>
 								</div>;
 							})}

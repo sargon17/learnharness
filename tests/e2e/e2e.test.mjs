@@ -137,13 +137,13 @@ test("browser: pages render without errors", async (t) => {
 
 test("browser: Explore opens sessions, new topics and the graph", async () => {
 	const map = '[data-testid="explore-home"]';
-	await visit("/", map + ' [aria-pressed="true"]');
-	assert.equal(await page.$eval(map + ' [aria-pressed="true"]', el => el.textContent), "Unfiled");
+	await visit("/", map + ' [data-testid="resume-session"]');
+	assert.equal(await page.$eval(map + " #topic-title", el => el.textContent), "Sessions");
 	for (const id of Object.values(CHATS)) {
 		await page.click(map + ' a[href="/chat/' + id + '"]');
 		await page.waitForSelector('[data-testid="user-message"]');
 		await page.click('aside a[aria-label="Home"]');
-		await page.waitForSelector(map + ' [aria-pressed="true"]');
+		await page.waitForSelector(map + ' [data-testid="resume-session"]');
 	}
 	await page.click(map + ' a[href="/chat/new"]');
 	await page.waitForSelector('[data-placeholder="What do you want to learn?"]');
@@ -153,7 +153,7 @@ test("browser: Explore opens sessions, new topics and the graph", async () => {
 	await page.waitForSelector("canvas");
 	await page.click('aside a[aria-label="Home"]');
 	await page.waitForSelector(map);
-	await page.click('a[href="/?view=graph"]');
+	await page.click('aside a[href="/?view=graph"]');
 	await page.waitForSelector("canvas");
 	assert.deepEqual(problems, []);
 });
@@ -206,7 +206,7 @@ test("browser: unfiled threads have a single inset and the session header stays 
 		const title = el.querySelector("span");
 		return [title.getBoundingClientRect().left - el.closest("section").getBoundingClientRect().left,
 			getComputedStyle(title).fontSize, Boolean(el.title), el.getAttribute("aria-label") === el.title];
-	}), [12, "14px", true, true]);
+	}), [12, "13px", true, true]);
 	assert.deepEqual(await page.$eval("[data-session-title]", el => {
 		const style = getComputedStyle(el);
 		return [style.fontSize, style.fontWeight];
@@ -307,6 +307,14 @@ test("browser: a shared folder keeps each mode’s sessions separate on drag and
 		await page.waitForSelector(`[data-session-id="${CHATS[mode]}"]`, { hidden: true });
 	};
 	await dragToFolder("teach");
+	const topics = '[aria-label="Topics"] [role="radio"]';
+	await page.waitForSelector(topics + '[aria-checked="true"]');
+	await page.focus(topics + '[aria-checked="true"]');
+	await page.keyboard.press("ArrowRight");
+	await page.waitForFunction(() => document.querySelector("#topic-title")?.textContent === "Unfiled");
+	assert.equal(await page.$eval("#topic-title + span", el => el.textContent), "1 session");
+	await page.keyboard.press("ArrowLeft");
+	await page.waitForFunction(() => document.querySelector("#topic-title")?.textContent === "Shared topics");
 	await dragToFolder("practice");
 	await page.click("#threads-practice " + folder);
 	for (const mode of ["teach", "practice"]) {
@@ -381,7 +389,7 @@ test("browser: teaching checks reveal in the lesson and stay open while rereadin
 	assert.deepEqual(problems, []);
 });
 
-test("browser: question text follows reading size, options have no dividers and answers grow", async () => {
+test("browser: question text follows reading size, options have a single divider and answers grow", async () => {
 	// Replay the teaching fixture up to its first multiple-choice prompt.
 	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
 	const end = chat.messages.findIndex(m => m.toolName === "ask_user_question");
@@ -403,7 +411,7 @@ test("browser: question text follows reading size, options have no dividers and 
 	assert.deepEqual(metrics.defaults, ["14px", "14px", "14px"]);
 	assert.deepEqual(metrics.enlarged, ["18px", "18px", "18px"]);
 	assert.equal(metrics.weight, "400");
-	assert.deepEqual(metrics.dividers, Array(6).fill("0px"));
+	assert.deepEqual(metrics.dividers, ["0px", "1px", "0px", "0px", "0px", "0px"]);
 	const editor = '[data-testid="thinking-field"] [data-file-path-input]';
 	const height = () => page.$eval(editor, el => el.offsetHeight);
 	await page.click(editor);
@@ -443,7 +451,7 @@ test("browser: chat separates sections with whitespace and keeps paragraph and m
 		document.documentElement.style.setProperty("--lh-prose-size", "20px");
 		return { lines, gaps, rules, separators, enlarged: getComputedStyle(first).lineHeight };
 	});
-	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [24, 64, 16, 48, 64, 64, 64], rules: ["none", "none"], separators: 0, enlarged: "33.75px" });
+	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [24, 64, 16, 32, 64, 64, 64], rules: ["none", "none"], separators: 0, enlarged: "33.75px" });
 });
 
 test("browser: lesson text aligns with the composer by default and wider choices survive reload", async () => {

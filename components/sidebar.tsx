@@ -7,10 +7,9 @@ import { usePathname, useRouter } from "@/components/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { ChevronRightIcon, XIcon, FolderPlusIcon, KeyRoundIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { ChevronRightIcon, XIcon, FolderPlusIcon, KeyRoundIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, NetworkIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
-import { LhMark } from "@/components/lh-mark";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { Hint } from "@/components/ui/hint";
@@ -286,10 +285,10 @@ export function timeAgo(iso: string, now = new Date()): string {
 
 /** One status drives the dot and the spoken description, including during transitions. */
 function sessionStatus(chat: ChatListItem) {
-	if (chat.compacting) return { label: "Compacting context", color: "bg-blue-500" };
-	if (chat.busy) return { label: "Working", color: "bg-blue-500" };
-	if (chat.pendingQuestion) return { label: "Waiting for input", color: "bg-warning" };
-	if (chat.kind === "practice" && chat.pendingProblem) return { label: "Problem waiting", color: "bg-warning" };
+	if (chat.compacting) return { label: "Compacting context", color: "bg-muted-foreground animate-pulse motion-reduce:animate-none" };
+	if (chat.busy) return { label: "Working", color: "bg-muted-foreground animate-pulse motion-reduce:animate-none" };
+	if (chat.pendingQuestion) return { label: "Waiting for input", color: "bg-foreground" };
+	if (chat.kind === "practice" && chat.pendingProblem) return { label: "Problem waiting", color: "bg-foreground" };
 	return { label: "Idle", color: null };
 }
 
@@ -334,7 +333,7 @@ export function SessionRow({
 			)}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
 		>
-			<span className="min-w-0 flex-1 truncate font-ui text-base">{chat.title}</span>
+			<span className="min-w-0 flex-1 truncate font-ui text-sm">{chat.title}</span>
 			{status.color && <span aria-hidden="true" data-testid="session-dot" className={cn("size-1.5 shrink-0 rounded-full", status.color)} />}
 		</button>
 	);
@@ -817,11 +816,11 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 
 	return (
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-[17rem]" : "w-0")}
+			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-[14.5rem]" : "w-0")}
 			aria-hidden={!open}
 			inert={!open}
 		>
-			<div className="flex h-full w-[17rem] flex-col border-r lh-layout-divider bg-background">
+			<div className="flex h-full w-[14.5rem] flex-col bg-card">
 				<div className="lh-drag lh-lights-gutter flex h-[60px] shrink-0 items-center justify-between pl-5 pr-4">
 					<Hint label="Home" side="right">
 						<Link
@@ -829,8 +828,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 							aria-label="Home"
 							className="lh-no-drag flex h-9 min-w-0 items-center gap-2 rounded-md text-base font-medium tracking-tight"
 						>
-							<LhMark className="size-6 shrink-0" />
-							<span className="truncate">LearnHarness</span>
+							<span className="truncate">Library</span>
 						</Link>
 					</Hint>
 					<Hint label="Close sidebar" action="toggle-sidebar">
@@ -839,8 +837,8 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 						</Button>
 					</Hint>
 				</div>
-				<div className="mx-3 mb-4 mt-1 flex items-center gap-1" role="group" aria-label="Session tools">
-					<div className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-card px-2.5 text-sm text-muted-foreground focus-within:ring-1 focus-within:ring-ring">
+				<div className="mx-3 mt-1 flex items-center gap-1" role="group" aria-label="Session tools">
+					<div className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md hover:bg-accent/50 px-2.5 text-sm text-muted-foreground focus-within:ring-1 focus-within:ring-ring">
 						<SearchIcon aria-hidden className="pointer-events-none absolute left-2.5 size-4" />
 						<input
 							onBlur={() => setKbdIndex(null)}
@@ -883,7 +881,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 									e.currentTarget.blur();
 								}
 							}}
-							placeholder="Search sessions"
+							placeholder="Search"
 							aria-label="Search sessions"
 							className="h-full min-w-0 flex-1 bg-transparent pl-6 text-foreground placeholder:text-muted-foreground"
 						/>
@@ -904,6 +902,12 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 						</Hint>
 					)}
 				</div>
+
+				<Hint label="Graph view" action="jump-graph">
+					<Link href="/?view=graph" className="mx-3 mb-4 flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-accent/50 hover:text-foreground">
+						<NetworkIcon aria-hidden className="size-4" />Graph
+					</Link>
+				</Hint>
 
 				{folderFailure && (
 					<div role="alert" data-testid="sidebar-folder-error" className="mx-3 mt-2 flex items-start gap-2 text-xs text-error">
