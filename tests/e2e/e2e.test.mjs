@@ -129,7 +129,8 @@ async function visit(route, marker) {
 
 test("browser: pages render without errors", async (t) => {
 	const pages = [
-		["home (graph)", "/", "canvas"],
+		["Explore Home", "/", '[data-testid="explore-home"]'],
+		["graph", "/?view=graph", "canvas"],
 		["new session", "/chat/new", '[data-placeholder="What do you want to learn?"]'],
 		["new practice session", "/chat/new?mode=practice", '[data-placeholder="What do you want to practice?"]'],
 		["seeded teach chat", `/chat/${CHATS.teach}`, '[data-testid="user-message"]'],
@@ -144,9 +145,32 @@ test("browser: pages render without errors", async (t) => {
 	});
 });
 
-test("browser: Home and both drafts share one aligned prompt input", async () => {
+test("browser: Explore opens sessions, new topics and the graph", async () => {
+	const map = '[data-testid="explore-home"]';
+	await visit("/", map + ' [aria-pressed="true"]');
+	assert.equal(await page.$eval(map + ' [aria-pressed="true"]', el => el.textContent), "Unfiled");
+	for (const id of Object.values(CHATS)) {
+		await page.click(map + ' a[href="/chat/' + id + '"]');
+		await page.waitForSelector('[data-testid="user-message"]');
+		await page.click('aside a[aria-label="Home"]');
+		await page.waitForSelector(map + ' [aria-pressed="true"]');
+	}
+	await page.click(map + ' a[href="/chat/new"]');
+	await page.waitForSelector('[data-placeholder="What do you want to learn?"]');
+	await page.keyboard.down("Control");
+	await page.keyboard.press("g");
+	await page.keyboard.up("Control");
+	await page.waitForSelector("canvas");
+	await page.click('aside a[aria-label="Home"]');
+	await page.waitForSelector(map);
+	await page.click('a[href="/?view=graph"]');
+	await page.waitForSelector("canvas");
+	assert.deepEqual(problems, []);
+});
+
+test("browser: graph and both drafts share one aligned prompt input", async () => {
 	const editor = '[data-slot="input-group"] [data-slot="input-group-control"]';
-	for (const route of ["/", "/chat/new", "/chat/new?mode=practice"]) {
+	for (const route of ["/?view=graph", "/chat/new", "/chat/new?mode=practice"]) {
 		await visit(route, editor);
 		await page.evaluate(() => document.fonts.ready);
 		assert.deepEqual(await page.$eval(editor, el => {
@@ -168,7 +192,7 @@ test("browser: Home and both drafts share one aligned prompt input", async () =>
 
 test("browser: grouped graph actions open the file menu and chain table", async () => {
 	const group = '[data-slot="button-group"][aria-label="Knowledge graph actions"]';
-	await visit("/", group);
+	await visit("/?view=graph", group);
 	assert.deepEqual(await page.$$eval(group + " button", buttons => buttons.map(el => el.dataset.testid)), ["open-chain-table", "import-notes"]);
 	await page.click('[data-testid="import-notes"]');
 	await page.waitForSelector('[role="menuitem"]');
@@ -300,6 +324,8 @@ test("browser: a shared folder keeps each mode’s sessions separate on drag and
 		await page.waitForSelector(rows);
 		assert.deepEqual(await page.$$eval(rows, els => els.map(el => el.dataset.sessionId)), [CHATS[mode]]);
 	}
+	await page.waitForFunction(() => document.querySelector("#topic-title")?.textContent === "Shared topics"
+		&& document.querySelectorAll('[data-testid="explore-home"] section a').length === 2);
 	await page.click('#threads-practice [aria-label="Collapse folder Shared topics"]', { button: "right" });
 	await page.waitForSelector('[data-testid="folder-ctx-rename"]');
 	await page.click('[data-testid="folder-ctx-rename"]');
@@ -458,7 +484,7 @@ test("browser: composer model and effort save to the draft default or the open s
 	const press = key => page.keyboard.press(key);
 	const read = async route => (await (await fetch(origin + route)).json()).settings;
 	const before = (await read("/api/settings")).models;
-	await page.goto(origin + "/");
+	await page.goto(origin + "/?view=graph");
 	await page.waitForSelector(trigger);
 	await page.keyboard.down("Control");
 	await press("k");

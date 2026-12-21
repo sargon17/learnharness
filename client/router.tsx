@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Link, redirect, useRouter } from "@tanstack/react-router";
 import { Chat } from "@/components/chat";
+import { ExploreHome } from "@/components/explore-home";
 import { Home } from "@/components/home";
 import { NewSession } from "@/components/new-session";
 import { PluginViewScreen } from "@/components/plugin-view";
@@ -54,9 +55,12 @@ const fresh = { gcTime: 0, staleTime: 0 } as const;
 
 const homeRoute = createRoute({
 	...fresh, getParentRoute: () => rootRoute, path: "/", loader: loadHome,
+	validateSearch: (search: Record<string, unknown>): { view?: string } => ({ view: text(search.view) }),
 	component: function HomePage() {
 		const { configured, rendering } = homeRoute.useLoaderData();
-		return <Home initialConfigured={configured} rendering={rendering} />;
+		return homeRoute.useSearch().view === "graph"
+			? <Home initialConfigured={configured} rendering={rendering} />
+			: <ExploreHome />;
 	},
 });
 

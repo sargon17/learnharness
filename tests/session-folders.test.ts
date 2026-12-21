@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
 	buildSessionTree,
+	exploreTopics,
 	flattenSessionTree,
 	graphFolderCheck,
 	graphFolderIds,
@@ -118,5 +119,26 @@ describe("graph folder filter", () => {
 		const math = graphFolderVisibleIds({ ...base, selected: new Set(["math"]) })!;
 		assert.deepEqual([...math].sort(), ["m1", "shared"]);
 		assert.equal(graphFolderVisibleIds({ ...base, selected: new Set(["deleted"]) }), null, "unlisted/deleted choices never blank the graph");
+	});
+});
+
+describe("Explore topics", () => {
+	const organization = org(
+		[folder("a", "Physics"), folder("b", "Optics", "a"), folder("c", "Light", "b"), folder("d", "Math")],
+		{ one: "a", two: "c", three: "d", four: "missing" },
+	);
+
+	it("orders roots by descendant activity, mixes modes newest first and keeps Unfiled last", () => {
+		const sessions = [
+			{ ...s("one", "Force", 1), kind: "teach" }, { ...s("two", "Lens", 5), kind: "practice" },
+			s("three", "Proof", 3), s("four", "Lost placement", 8), s("five", "No placement", 9),
+		];
+		assert.deepEqual(exploreTopics(sessions, organization).map(t => [t.name, t.sessions.map(c => c.id)]),
+			[["Physics", ["two", "one"]], ["Math", ["three"]], ["Unfiled", ["five", "four"]]]);
+	});
+
+	it("keeps empty folders and omits empty Unfiled", () => {
+		assert.deepEqual(exploreTopics([], organization).map(t => t.name), ["Math", "Physics"]);
+		assert.deepEqual(exploreTopics([], org([], {})), []);
 	});
 });
