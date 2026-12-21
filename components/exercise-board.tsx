@@ -1,6 +1,6 @@
 import { ExperienceView } from "./experience-view";
 import { useId, useRef, useState, type PointerEvent } from "react";
-import { Check, ChevronDown, ChevronLeft, Maximize2, Minimize2, Network, Plus, Trash2, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, PanelLeft, Maximize2, Minimize2, Network, Plus, Trash2, Undo2, X } from "lucide-react";
 import { boardChecks, boardExamples, type BoardGraph, type BoardMode, type BoardSnapshot } from "@/src/core";
 import { SimulationView } from "./simulation-view";
 import type { ExerciseWorkspace } from "./exercise-workspace";
@@ -458,9 +458,15 @@ export function ExercisePanel({
 						))}
 					</select>
 				)}
-				<button aria-label={full ? "Restore split" : "Expand board"} onClick={() => setFull(!full)}>
-					{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-				</button>
+				{sim && !studio && !choose ? (
+					<button onClick={() => setFull(!full)} aria-expanded={!full}>
+						<PanelLeft size={16} /> {full ? "Show lesson" : "Hide lesson"}
+					</button>
+				) : (
+					<button aria-label={full ? "Restore split" : "Expand board"} onClick={() => setFull(!full)}>
+						{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+					</button>
+				)}
 				<button
 					aria-label="Close board"
 					onClick={() => {
