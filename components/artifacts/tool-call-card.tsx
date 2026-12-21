@@ -71,14 +71,14 @@ export function ToolCallCard({ part }: ArtifactPartProps) {
 		<details
 			data-testid="tool-call-card"
 			data-tool={tool}
-			className="group my-1 w-full max-w-2xl select-none"
+			className="group/tool w-full select-none"
 		>
-			<summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
-				<span className={`font-medium uppercase tracking-wide ${failed ? "text-error" : ""}`}>
-					{tool === "experience_preview" ? "Exercise preview" : tool === "experience" ? "Interactive exercise" : tool}
+			<summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+				<ChevronRight className="size-3.5 shrink-0 group-open/tool:rotate-90" />
+				<span className={`shrink-0 ${failed ? "text-error" : ""}`}>
+					{tool === "experience_preview" ? "Exercise preview" : tool === "experience" ? "Interactive exercise" : tool === "list_sessions" ? "Session lookup" : tool === "list_propositions" ? "Concept lookup" : tool.replaceAll("_", " ")}
 				</span>
 				{arg && <span className="truncate">{arg}</span>}
-				<ChevronRight className="size-3 shrink-0 opacity-50 transition-transform group-open:rotate-90" />
 			</summary>
 			<div className="mt-2 space-y-2 rounded-xl border bg-card p-3 text-xs">
 				{p.input != null && (

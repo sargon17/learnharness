@@ -1,6 +1,6 @@
 "use client";
 
-import { transcriptMath } from "@/components/transcript-math";
+import { inlineNumbers, transcriptMath } from "@/components/transcript-math";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
@@ -107,6 +107,7 @@ export const streamdownRehypePlugins = [
     ...defaultRehypePlugins,
     harden: [hardenPlugin, { ...hardenOptions, allowedImagePrefixes: [] }],
   }),
+  inlineNumbers,
   rehypeGluePunctuation,
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 

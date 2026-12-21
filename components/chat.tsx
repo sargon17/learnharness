@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BoardButton, BoardOffer, ExercisePanel } from "./exercise-board";
 import { useExerciseWorkspace } from "./exercise-workspace";
 import { useChatSession } from "@/components/session";
@@ -69,7 +69,7 @@ import { PlanBlock, PlanPopup } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { ArrowRightIcon, ChevronRightIcon, MessageCircleQuestionIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { SessionFind } from "@/components/session-find";
@@ -205,11 +205,36 @@ export function retryFailedResponse(
 /** useLayoutEffect that is silent during SSR (client components still render on the server in Next). */
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** A wake-pipeline steer message: user-role delivery whose metadata marks it
- * as a sub-agent result — rendered as an artifact card, never a bubble. */
-/** The quiet system line (custom-message scheme rendering): centered, muted,
- *  small — the transcript's voice for events that are not speech (wake
- *  scaffolding). */
+// Only group finished, inspectable tool calls. Keep live work, lesson
+// artifacts and steps in their original positions.
+function groupActivity(parts: React.ReactNode[]) {
+	const rows: React.ReactNode[] = [];
+	let calls: React.ReactElement[] = [];
+	function flush() {
+		if (!calls.length) return;
+		rows.push(calls.length === 1 ? calls[0] : (
+			<details key={`activity-${calls[0]!.key}`} className="group/activity" data-reader-activity="">
+				<summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+					<ChevronRightIcon className="size-3.5 group-open/activity:rotate-90" />
+					{calls.length} tool calls
+				</summary>
+				<div className="ml-1.5 border-l border-border pl-3">{calls}</div>
+			</details>
+		));
+		calls = [];
+	}
+	for (const row of parts) {
+		if (isValidElement<ArtifactPartProps>(row) && row.type === ToolCallCard && row.props.part.state === "output-available") {
+			calls.push(row);
+		} else {
+			flush();
+			rows.push(row);
+		}
+	}
+	flush();
+	return rows;
+}
+
 function SystemLine({ children, testId }: { children: React.ReactNode; testId?: string }) {
 	return (
 		<div
@@ -560,7 +585,7 @@ export function Chat({
 	const [readingThinkingSeed, setReadingThinkingSeed] = useState({ questionId: null as string | null, value: "", revision: 0 });
 	const readingThinkingRef = useRef("");
 
-	const { expandByDefault } = useAppearance().appearance;
+	const { appearance: { expandByDefault }, delta } = useAppearance();
 	useEffect(() => {
 		const unsubscribes = DISCLOSURE_KINDS.map((kind) => {
 			const event = kbdEventForChat(DISCLOSURES[kind].action);
@@ -1447,7 +1472,7 @@ export function Chat({
 					// applies.
 					nextProblem={nextReady}
 					onNext={sendNext}
-					placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
+					placeholder={nextReady ? "Ask anything, or press Enter for the next one." : "Reply…"}
 		/>
 			}
 			onSubmitAnswer={(output) => {
@@ -1577,9 +1602,11 @@ export function Chat({
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0">
-						<div data-session-find-root="" data-session-messages="" className={cn(COLUMN, "flex flex-col gap-8 pt-4", !inlineInput && "flex-1")}>
+						<div data-session-find-root="" data-session-messages=""
+							style={{ "--lh-heading-weight": delta?.mdRendering?.headingWeight ?? 570 } as React.CSSProperties}
+							className={cn(COLUMN, "flex flex-col gap-6 pt-6", !inlineInput && "flex-1")}>
 							{opening && titleText && promptTitle !== titleText.trim() && (
-								<h1 className="font-ui text-[28px] font-[560] leading-tight tracking-[-.04em] break-words">{titleText}</h1>
+								<h1 className="font-ui text-[29px] font-[560] leading-tight tracking-[-.047em] break-words">{titleText}</h1>
 							)}
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
@@ -1657,32 +1684,13 @@ export function Chat({
 										<PhaseDivider key={`teach-${m.id || `m-${mi}`}`} phase="teach" />
 									) : null}
 									{m.role === "user" ? (
-										/* THE DOCUMENT ROW (owner round, 2026-10-05): no right-aligned
-										    bubble — the transcript reads as a document. User text is a
-										    full-width quote block: muted "You" label, muted rail,
-										    FULL-opacity text (learner words are content, not whisper).
-										    Distinguished from user thinking at a glance: thinking is
-										    collapsed + 50% italic; this is upright and present.
-										    User text renders plain — the model's LaTeX pipeline is not
-										    applied to learner-authored text ($ stays $, no surprises).
-										    Rendered WITHOUT the Message wrapper — that is the bubble. */
-											<div
-										data-testid="user-message"
-										data-older-transcript-row={mi < newestTurnFrom ? "" : undefined}
-										/* THE DOCUMENT, ALL-IN (owner rounds two+three, 2026-10-07):
-										    no chat side — the user message is a full-width card-color
-										    BAND, the IDENTICAL geometry as the thinking rows: 5px band
-										    padding, the left gap matches it, the rail fills the 3ch
-										    inset (the band is the authorship mark against the agent's
-										    transparent prose). The "You" label stays — one register
-										    with the thinking labels. */
-										className="w-full border-l-2 border-border py-1 pl-4 pr-4 font-ui text-xs"
-									>
-												{/* The rail GROUPS (owner round 4, 2026-10-05): the YOU heading
-												    sits INSIDE the rail, same mono-xs register and same 1ch
-												    rail as the thinking rows — one quote geometry. */}
-												<div className="font-medium text-muted-foreground">You</div>
-												<div className="lh-prose lh-transcript-prose whitespace-pre-wrap text-foreground">
+										<div
+												data-testid="user-message"
+												data-older-transcript-row={mi < newestTurnFrom ? "" : undefined}
+												className="w-full border-l-2 border-border px-3.5 font-ui text-xs"
+											>
+												<span className="sr-only">You</span>
+												<div className="lh-prose lh-transcript-prose whitespace-pre-wrap text-muted-foreground">
 													<PathText text={m.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")} />
 												</div>
 												<SubmittedImages images={m.parts.filter((part) => part.type === "image").map(part => ({ type: "image" as const, data: part.data as string, mimeType: part.mimeType as string }))} />
@@ -1690,7 +1698,7 @@ export function Chat({
 									) : (
 									<Message from="assistant" className="max-w-full" data-older-transcript-row={mi < newestTurnFrom ? "" : undefined}>
 									<MessageContent className="lh-transcript-parts w-full">
-											{m.parts.map((part, pi) => {
+											{groupActivity(m.parts.map((part, pi) => {
 												if (part.archived) return (
 													<div key={pi} className="my-4 space-y-2 border-l-2 border-border pl-4" data-testid="archived-activity">
 														<p className="text-xs text-muted-foreground">Saved activity · Interaction unavailable</p>
@@ -1786,7 +1794,7 @@ export function Chat({
 														return null;
 													}
 												}
-											})}
+											}))}
 										</MessageContent>
 										{m.role === "assistant" && renderSideEntry(sideEntries.get(m.id)?.get(m.parts.length))}
 									</Message>
@@ -2559,7 +2567,7 @@ export function DockOverlay({
 			{!inline && <div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />}
 			<div ref={blockRef} className="relative bg-background pb-5">
 				<div ref={inline ? undefined : dockRef} data-reader-question={(inline && !lab) || undefined} data-dock-width={adaptedW ?? undefined} className={inline ? COLUMN : DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
-					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
+					<div ref={viewportRef} data-chat-composer={(!inline && !pending && !practice) || undefined} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
 					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}

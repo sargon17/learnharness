@@ -149,7 +149,7 @@ describe("collapsed question inline preview", () => {
 			assert.equal(document.querySelectorAll("a, [data-testid=md-copy], pre").length, 0);
 			assert.ok(document.body.textContent.includes("the docs"));
 			assert.ok(!document.body.textContent.includes("BLOCK"));
-			assert.ok(document.body.textContent.includes(variant === "reveal" ? "Open" : "Answer"));
+			assert.ok(document.body.textContent.includes(variant === "reveal" ? "Try a question" : "Answer"));
 		}
 	});
 

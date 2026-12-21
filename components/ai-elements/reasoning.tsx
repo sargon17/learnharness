@@ -158,7 +158,7 @@ export const ReasoningTrigger = memo(
     return (
       <CollapsibleTrigger
         className={cn(
-          "flex w-full items-center gap-2 text-muted-foreground text-xs font-medium transition-colors hover:text-foreground",
+          "flex w-fit items-center gap-1.5 py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
           className
         )}
         {...props}
@@ -181,8 +181,8 @@ export const ReasoningTrigger = memo(
             {getThinkingMessage(isStreaming)}
             <ChevronDownIcon
               className={cn(
-                "size-4 transition-transform",
-                isOpen ? "rotate-180" : "rotate-0"
+                "order-first size-3.5 motion-safe:transition-transform",
+                isOpen ? "rotate-0" : "-rotate-90"
               )}
             />
           </>

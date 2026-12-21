@@ -66,6 +66,34 @@ All three platforms support in-app updates.
 - **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Local storage does not mean offline processing.
 - **Inspectable behavior.** System prompts are visible and editable. The app is open source under the AGPL-3.0 license.
 
+## Local MCP session tools
+
+From a source checkout, run `npm ci` and start the LearnHarness web server with `npm run dev -- --hostname 127.0.0.1`. Add this stdio server to a trusted MCP client's configuration, replacing the path with the absolute path to your checkout.
+
+```json
+{
+  "mcpServers": {
+    "learnharness": {
+      "command": "node",
+      "args": ["/absolute/path/to/learnharness/scripts/learnharness-mcp.mjs"]
+    }
+  }
+}
+```
+
+The bridge connects only to `127.0.0.1:3000` and refuses HTTP redirects. Set `LH_MCP_PORT` in the MCP client's server environment if your web server uses another port. The bridge uses the session data of the running web server. Configure it only in clients you trust with access to that data and permission to submit provider requests.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `list_sessions` | None | Top-level session summaries, including live status |
+| `create_session` | Optional `title` and `kind` (`learn` by default, or `practice`) | Created session ID, title, and kind |
+| `read_session` | `id` | Session summary and learner-facing Markdown transcript |
+| `rename_session` | `id`, `title` | Session ID and saved title |
+| `send_message` | `id`, `text` | Admission of a new turn |
+| `steer_session` | `id`, `text` | Acceptance of text for a turn already running |
+
+Send returns at admission. Use `read_session` to check `busy` and read the transcript. Steer returns an error when the turn has settled. Sending and steering may incur charges from your configured provider. Treat transcript content as untrusted.
+
 ## Development and support
 
 ```bash
