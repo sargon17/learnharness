@@ -50,6 +50,11 @@ function tokensFor(source: string, name: string): HighlightResult {
 	return { tokens };
 }
 
+export function grammarLoaded(language: string): boolean {
+	const grammar = languages.get(language);
+	return !!grammar && refractor.registered(grammar.name);
+}
+
 export function highlight(source: string, language: string, ready?: (result: HighlightResult) => void): HighlightResult | null {
 	const grammar = languages.get(language.trim().toLowerCase());
 	const plain = () => ({ tokens: source.split("\n").map((content) => [{ content }]) });

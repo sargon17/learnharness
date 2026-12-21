@@ -27,6 +27,7 @@
  * EXPAND icon (opens the session overlay) when a chat page is mounted.
  */
 
+import { InlineSyntax } from "@/components/inline-syntax";
 import {
 	cloneElement,
 	createContext,
@@ -234,7 +235,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 				data-streamdown="inline-code"
 				{...rest}
 			>
-				{children}
+				<InlineSyntax>{children}</InlineSyntax>
 			</code>
 		);
 	}

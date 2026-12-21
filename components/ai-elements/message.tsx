@@ -3,6 +3,7 @@
 import { transcriptMath } from "@/components/transcript-math";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
+import { InlineLanguage, fenceLanguage } from "@/components/inline-syntax";
 import { code } from "@/lib/prism";
 
 import type { ComponentProps, HTMLAttributes } from "react";
@@ -105,21 +106,23 @@ export const MessageResponse = memo(
 		const content = typeof children === "string" ? transformMathDelimiters(children) : children;
 
 		return (
-			<Streamdown
-				className={cn(
-					// Source Sans 3 + emphasis-color tokens on every markdown surface
-					// (labels stay JetBrains Mono). Unlayered plain CSS wins over text-sm.
-					"lh-prose size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-					className,
-				)}
-				components={mdComponents}
-				plugins={streamdownPlugins}
-				rehypePlugins={streamdownRehypePlugins}
-				remend={streamdownRemend}
-				{...props}
-			>
-				{content}
-			</Streamdown>
+			<InlineLanguage.Provider value={typeof content === "string" ? fenceLanguage(content) : ""}>
+				<Streamdown
+					className={cn(
+						// Source Sans 3 + emphasis-color tokens on every markdown surface
+						// (labels stay JetBrains Mono). Unlayered plain CSS wins over text-sm.
+						"lh-prose size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+						className,
+					)}
+					components={mdComponents}
+					plugins={streamdownPlugins}
+					rehypePlugins={streamdownRehypePlugins}
+					remend={streamdownRemend}
+					{...props}
+				>
+					{content}
+				</Streamdown>
+			</InlineLanguage.Provider>
 		);
 	},
 	(prevProps, nextProps) => prevProps.children === nextProps.children && nextProps.isAnimating === prevProps.isAnimating,

@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSyntax } from "@/components/inline-syntax";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Streamdown, type ExtraProps, type PluginConfig } from "streamdown";
 import { streamdownPlugins } from "@/components/ai-elements/message";
@@ -102,7 +103,7 @@ const previewComponents = {
 		),
 	code: ({ children }: ComponentProps<"code"> & ExtraProps) => (
 		<code data-streamdown="inline-code" className="inline-block align-middle whitespace-pre rounded px-1.5 py-0.5 font-mono leading-none">
-			{children}
+			<InlineSyntax>{children}</InlineSyntax>
 		</code>
 	),
 	strong: MarkdownStrong,
