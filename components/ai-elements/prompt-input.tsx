@@ -27,6 +27,7 @@ export function PromptInputSubmit({ status, onStop, sendLabel, disabled }: {
 	const stopping = status === "streaming";
 	return (
 		<InputGroupButton
+			data-chat-send=""
 			size="icon-sm"
 			type={stopping ? "button" : "submit"}
 			variant="ghost"

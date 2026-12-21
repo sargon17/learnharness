@@ -426,9 +426,8 @@ describe("teach-check reveal (W5 phase separation)", () => {
 				/>,
 		);
 		assert.ok(html.includes('data-testid="teach-check-reveal"'), "invitation affordance present");
-		assert.match(html, /Check your understanding/);
+		assert.match(html, /Try a question/);
 		assert.match(html, /Which planet is closest/, "question teaser invites, not minimizes");
-		assert.match(html, /Open/, "a clear reveal action");
 	});
 
 	it("renders math in the collapsed teach-check teaser", () => {
@@ -470,7 +469,7 @@ changed and the final volume must be calculated from the combined gas law.`,
 		);
 		assert.ok(html.includes('data-testid="question-dock-bar"'), "the scroll-collapse strip");
 		assert.match(html, /data-testid="question-dock-bar"[^>]*items-center/, "label and actions are vertically centered beside the fixed-height teaser");
-		assert.ok(!html.includes("Check your understanding"), "no invitation copy outside teach phase");
+		assert.ok(!html.includes("Try a question"), "no invitation copy outside teach phase");
 		assert.match(html, /Answer/, "the strip keeps its Answer affordance");
 	});
 

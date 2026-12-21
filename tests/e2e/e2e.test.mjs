@@ -193,6 +193,37 @@ test("browser: grouped graph actions open the file menu and chain table", async 
 	assert.deepEqual(problems, []);
 });
 
+test("browser: Reader groups finished activity and keeps the reply editable", async () => {
+	await visit("/chat/" + CHATS.teach, "[data-reader-activity] > summary");
+	const details = "[data-reader-activity]";
+	const tool = details + " [data-tool]";
+	assert.equal(await page.$eval(details, el => el.open), false);
+	await page.$eval(details, el => el.scrollIntoView({ block: "center" }));
+	await page.waitForSelector(details + " > summary", { visible: true });
+	await page.click(details + " > summary");
+	await page.waitForSelector(tool, { visible: true });
+	assert.ok(await page.$$eval(tool, els => els.length >= 2));
+	await page.click(tool + " > summary");
+	assert.equal(await page.$eval(tool, el => el.open), true);
+	const reply = "[data-chat-composer] [contenteditable=true]";
+	await page.waitForSelector(reply);
+	assert.ok(await page.$("[data-chat-send]:disabled"));
+	await page.click(reply);
+	await page.keyboard.type("An octave");
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("Enter");
+	await page.keyboard.up("Shift");
+	await page.keyboard.type("above");
+	await page.waitForSelector("[data-chat-send]:enabled");
+	assert.match(await page.$eval(reply, el => el.innerText), /An octave\n+above/);
+	await page.keyboard.down("Control");
+	await page.keyboard.press("a");
+	await page.keyboard.up("Control");
+	await page.keyboard.press("Backspace");
+	await page.waitForSelector("[data-chat-send]:disabled");
+	assert.deepEqual(problems, []);
+});
+
 test("browser: unfiled threads have a single inset and the session header stays compact", async () => {
 	const row = `[data-session-id="${CHATS.teach}"]`;
 	await visit(`/chat/${CHATS.teach}`, '[data-testid="user-message"]');
@@ -410,7 +441,7 @@ test("browser: question text follows reading size, options have a single divider
 	});
 	assert.deepEqual(metrics.defaults, ["14px", "14px", "14px"]);
 	assert.deepEqual(metrics.enlarged, ["18px", "18px", "18px"]);
-	assert.equal(metrics.weight, "400");
+	assert.equal(metrics.weight, "500");
 	assert.deepEqual(metrics.dividers, ["0px", "1px", "0px", "0px", "0px", "0px"]);
 	const editor = '[data-testid="thinking-field"] [data-file-path-input]';
 	const height = () => page.$eval(editor, el => el.offsetHeight);
@@ -451,7 +482,7 @@ test("browser: chat separates sections with whitespace and keeps paragraph and m
 		document.documentElement.style.setProperty("--lh-prose-size", "20px");
 		return { lines, gaps, rules, separators, enlarged: getComputedStyle(first).lineHeight };
 	});
-	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [24, 64, 16, 32, 64, 64, 64], rules: ["none", "none"], separators: 0, enlarged: "33.75px" });
+	assert.deepEqual(metrics, { lines: ["27px", "27px"], gaps: [14, 32, 10, 24, 32, 32, 32], rules: ["none", "none"], separators: 0, enlarged: "33.75px" });
 });
 
 test("browser: lesson text aligns with the composer by default and wider choices survive reload", async () => {

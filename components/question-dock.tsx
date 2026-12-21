@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -62,14 +62,14 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 // Shared by the card's JSX and by questionCardStandIn below (answered cards
 // measure a stand-in of the question card, so both solve the same layout).
 const QC_LABEL = "mb-1 text-xs font-medium text-muted-foreground";
-const QC_QUESTION = "mb-3 font-normal";
+const QC_QUESTION = "mb-3 font-medium";
 const QC_CONTEXT = "mb-3 text-sm text-muted-foreground";
 export const QC_OPTION_LIST = "-mx-4 flex flex-col";
 export const QC_OPTION_CONTENT = "flex items-start gap-3 px-4 py-2 text-left text-sm";
 const QC_OPTION_ROW = cn(QC_OPTION_CONTENT, "outline-none ring-inset transition-colors focus-visible:ring-1 focus-visible:ring-ring");
 export const QC_OPTION_ALIGN = "mt-[max(0px,calc(var(--lh-prose-size)*0.75-0.5rem))]";
-export const QC_OPTION_MARK = "flex size-4 shrink-0 items-center justify-center border";
-export const QC_OPTION_LETTER = "text-[0.625rem] font-medium leading-none";
+export const QC_OPTION_MARK = "flex size-5 shrink-0 items-center justify-center border";
+export const QC_OPTION_LETTER = "text-[0.6875rem] font-medium leading-none";
 const QC_OTHER_INPUT = "lh-input w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground";
 const OTHER_PLACEHOLDER = "Type your own answer…";
 export const QC_CONFIDENCE_ROW = "flex items-center gap-3";
@@ -315,19 +315,13 @@ export function QuestionDockBar({
 				type="button"
 				data-testid="teach-check-reveal"
 				onClick={onExpand}
-				className="dock-variant flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/40"
+				className="dock-variant group flex w-full flex-col items-start gap-1 border-t border-border py-4 text-left"
 			>
-				<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-					<PlayIcon className="size-3.5" />
+				<span className="flex items-center gap-2 text-base font-medium">
+					Try a question <ArrowRightIcon className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
 				</span>
-				<span className="min-w-0 flex-1">
-					<span className="block text-sm font-medium">Check your understanding</span>
-					<span className="block text-xs text-muted-foreground">
-						<QuestionPreview>{question}</QuestionPreview>
-					</span>
-				</span>
-				<span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
-					Open <ChevronRightIcon className="size-3.5" />
+				<span className="w-full min-w-0 text-sm text-muted-foreground">
+					<QuestionPreview>{question}</QuestionPreview>
 				</span>
 			</button>
 		);
@@ -1070,7 +1064,7 @@ function QuestionDockForm({
 					compacting={compactionRunning}
 					actions={
 						<Button type="submit" disabled={!canSubmit || compactionRunning}
-							className="h-9 rounded-[6px] px-3.5 text-sm font-medium">
+							className="h-9 rounded-lg px-3.5 text-sm font-medium">
 							Submit answer
 						</Button>
 					}

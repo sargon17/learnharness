@@ -194,11 +194,11 @@ body {
 }
 
 [data-session-messages] {
-	--lh-section-gap: 4rem;
+	--lh-section-gap: 2rem;
 }
 
 .lh-transcript-prose > p:not(:last-child) {
-	margin-block-end: 1.5rem;
+	margin-block-end: 0.875rem;
 }
 
 /* Markdown rules and headings can coincide. Give the next block a
@@ -213,7 +213,7 @@ body {
 }
 
 .lh-transcript-prose > :is(h1, h2, h3, h4, h5, h6):not(:last-child) {
-	margin-block-end: 1rem;
+	margin-block-end: 0.625rem;
 }
 
 .lh-transcript-prose > :has(+ hr:last-child) {
@@ -924,16 +924,69 @@ body {
 [data-reader-question] [data-kbdrow]:focus-visible {
 	outline: 2px solid var(--ring);
 }
-[data-reader-question] :is([data-testid="thinking-field"], [data-testid="answer-field"], [data-testid="reading-thinking-field"], [data-testid="teach-check-reveal"]) {
+[data-reader-question] :is([data-testid="thinking-field"], [data-testid="answer-field"], [data-testid="reading-thinking-field"]) {
 	border-radius: 0.75rem;
 	background: var(--card);
 }
-[data-reader-question] [data-testid="teach-check-reveal"]:hover {
-	background: var(--accent);
+[data-reader-question] [data-testid="teach-check-reveal"]:hover > span:first-child {
+	text-decoration: underline;
+	text-underline-offset: 4px;
 }
 [data-reader-question] form {
 	margin-top: 0.75rem;
 }
 [data-reader-question] .dock-variant {
 	animation: none;
+}
+
+/* Conversation composer. Keep the 40px hit target and draw the 32px
+   send disc inside it. Other shells also use PromptInput. */
+[data-chat-composer] .lh-composer {
+	border-radius: 24px;
+	border-color: var(--border);
+	background: color-mix(in srgb, var(--card) 80%, var(--accent));
+	box-shadow: 0 2px 10px rgb(0 0 0 / 4%);
+	transition: border-color 150ms ease-out;
+}
+[data-chat-composer] .lh-composer:focus-within {
+	border-color: var(--ring);
+}
+[data-chat-composer] [data-testid="composer"] {
+	padding: 4px 5px 4px 12px;
+}
+[data-chat-composer] [data-slot="input-group-control"] {
+	min-width: 0;
+	padding-inline: 6px;
+}
+[data-chat-composer] [data-chat-send] {
+	border-radius: 50%;
+	border: 4px solid transparent;
+	background-clip: padding-box;
+}
+[data-chat-composer] [data-chat-send]:enabled {
+	color: var(--primary-foreground);
+	background-color: var(--primary);
+}
+[data-chat-composer] [data-chat-send]:enabled:hover {
+	background-color: color-mix(in srgb, var(--primary) 86%, var(--background));
+}
+[data-chat-composer] [data-chat-send]:disabled {
+	color: var(--muted-foreground);
+	opacity: 0.65;
+}
+[data-chat-composer] [data-chat-send] svg {
+	width: 16px;
+	height: 16px;
+}
+[data-chat-composer] [data-testid="next-problem-button"] {
+	border-radius: 999px;
+}
+.lh-transcript-prose :where(h1, h2, h3, h4) {
+	letter-spacing: -0.025em;
+	line-height: 1.35;
+}
+[data-reader-activity] > summary:focus-visible,
+.lh-transcript-parts [data-tool] > summary:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
 }
