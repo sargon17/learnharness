@@ -17,6 +17,11 @@ const transcript = `
 <div data-source-message-id="m1"><p>delta<span aria-hidden="true">x</span></p><ul><li>one</li><li>two</li></ul></div>`;
 
 describe("readSourceText", () => {
+	it("keeps the original source offsets for prose numbers written as math", () => {
+		const v = viewport('<p data-source-message-id="m1">Index <span class="lh-inline-number" data-tex="3">3</span>.</p>');
+		assert.equal(readSourceText(sourceElements(v, "m1")).text, "Index $3$.");
+	});
+
 	it("joins one message's text parts in DOM order with single line breaks", () => {
 		const v = viewport(transcript);
 		const { text } = readSourceText(sourceElements(v, "m1"));

@@ -15,6 +15,27 @@ function hasClass(node: Element, name: string): boolean {
 	return Array.isArray(classes) && classes.includes(name);
 }
 
+// A standalone number belongs on the prose baseline. Convert it before
+// punctuation glue can put it (and a following period) in a scroll box.
+// Keep its source so saved text selections still refer to the same TeX.
+export const inlineNumbers: Plugin<[], Root> = () => {
+	function visit(parent: Root | Element) {
+		for (const node of parent.children) {
+			if (node.type !== "element" || node.tagName === "pre") continue;
+			if (node.tagName !== "code") {
+				visit(node);
+				continue;
+			}
+			const [text] = node.children;
+			if (!(hasClass(node, "language-math") || hasClass(node, "math-inline")) || node.children.length !== 1 || text?.type !== "text") continue;
+			if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text.value)) continue;
+			node.tagName = "span";
+			node.properties = { className: ["lh-inline-number"], dataTex: text.value };
+		}
+	}
+	return visit;
+};
+
 const htmlWithSource: Plugin<[], Root> = function () {
 	const render = renderKatex.call(this, { ...options, output: "html" });
 	return (tree, file) => {
