@@ -115,6 +115,24 @@ export function flattenSessionTree<T extends SidebarSession>(
 	return rows;
 }
 
+/** Explore shows one orbit per root, combining every depth and both modes. */
+export function exploreTopics<T extends SidebarSession>(sessions: readonly T[], organization: SourceOrganization) {
+	const topics: { id: string | null; name: string; sessions: T[] }[] = [];
+	const unfiled: T[] = [];
+	for (const node of buildSessionTree(sessions, organization, { query: "" })) {
+		if (node.type === "session") {
+			unfiled.push(node.session);
+			continue;
+		}
+		const members = flattenSessionTree(node.children, () => true)
+			.flatMap(row => row.type === "session" ? [row.session] : [])
+			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+		topics.push({ id: node.folder.id, name: node.folder.name, sessions: members });
+	}
+	if (unfiled.length) topics.push({ id: null, name: "Unfiled", sessions: unfiled });
+	return topics;
+}
+
 // ─── Graph folder filter (view only) ────────────────────────────────────────
 
 /** A folder plus every descendant folder (cycle-safe). */

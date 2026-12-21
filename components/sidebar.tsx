@@ -825,15 +825,7 @@ function SessionsSidebar({ onProviderKeyHost }: { onProviderKeyHost: (host: HTML
 		>
 			<div className="flex h-full w-[17rem] flex-col border-r lh-layout-divider bg-background">
 				<div className="lh-drag lh-lights-gutter flex h-[60px] shrink-0 items-center justify-between pl-5 pr-4">
-					<Hint
-						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
-						// of the logo, carrying its real shortcut: ⌘G jumps to
-						// the graph view (keyboard-shortcuts routes it to "/",
-						// the same destination as this logo).
-						label="Home"
-						action="jump-graph"
-						side="right"
-					>
+					<Hint label="Home" side="right">
 						<Link
 							href="/"
 							aria-label="Home"

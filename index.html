@@ -7,7 +7,9 @@
 		<meta name="description" content="A teacher agent with a memory — sessions, quizzes, and a knowledge graph of what you know." />
 		<script>
 			// The home page's reads start with the page, not after the bundle has run (client/boot.ts earlyFetch).
-			if (location.pathname === "/") window.__lhEarly = Object.fromEntries(["/api/settings", "/api/graph", "/api/graph/costs", "/api/chats"].map((url) => {
+			const reads = new URLSearchParams(location.search).get("view") === "graph"
+				? ["/api/graph", "/api/graph/costs"] : ["/api/graph/sources"];
+			if (location.pathname === "/") window.__lhEarly = Object.fromEntries(["/api/settings", "/api/chats", ...reads].map((url) => {
 				const response = fetch(url, { cache: "no-store" });
 				response.catch(() => {}); // the reader that takes it fetches afresh
 				return [url, response];
