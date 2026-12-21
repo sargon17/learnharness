@@ -13,9 +13,20 @@ import type { StoryScene } from "../core/story.ts";
 import type { PiEngine } from "./models.ts";
 import { streamSideAnswer } from "./side-chat.ts";
 
+const readPrompt = (name: string) => fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", name), "utf-8");
+let format: string | undefined;
+const storyFormat = () => (format ??= readPrompt("story-format.md").trimEnd());
 let brief: string | undefined;
-export const storyWriterInstructions = () =>
-	(brief ??= fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", "story-writer.md"), "utf-8"));
+const storyWriterInstructions = () => (brief ??= readPrompt("story-writer.md").replace("{{story-format}}", storyFormat));
+
+export const storyGuide =
+	() => `Story guide for this request only. Write the script yourself using this conversation. Call story with title, topic, why, action, then script last. Inside script use JSON Lines only. Start immediately with {"plan":{"idea":"One sentence to remember."}}, then one scene per line. Scene key order is title, say, wait, parts, hidden, moves.
+
+Open on the learner's concrete example in motion. Within three scenes establish the problem and why it matters. Cover prerequisites, mechanism, reasons and limits. Length follows the subject. For new developments cover origins, alternatives, timing, costs, critics and availability. Ground claims in evidence and flag uncertainty.
+Each chapter uses one persistent picture. Follow a request, vary an experiment, grow a system, solve a mystery, compare approaches or break a mistaken prediction. Connect chapters through the question left open. Start a new stage when the picture changes. Prefer a flow above the state it affects. Keep visuals synchronized with narration. Change one thing per thought, show causes before names, define terms on first use, demonstrate fully once then show differences. Speak directly to the viewer in short varied sentences.
+At most two questions per chapter. One prediction per story if useful. Show all evidence without highlighting the answer, end on the question with wait, resolve visually next scene. Close the opening case and give a practical next step.
+
+${storyFormat()}`;
 
 /** What the writer is asked: everything the tutor put in the tool call except why and action. */
 export interface StoryBrief {

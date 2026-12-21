@@ -26,8 +26,8 @@ import type { PluginToolContext } from "../core/plugins.ts";
 import { experienceTools } from "./tools/experience.ts";
 import { simulationTool } from "./tools/simulation.ts";
 import { exerciseBoardTool, boardInstructions } from "./tools/exercise-board.ts";
-import { storyWriterInstructions } from "./story-writer.ts";
-import { storyInstructions, storyTool, type StoryHost } from "./tools/story.ts";
+import { storyRequestMessages } from "./story-request.ts";
+import { storyGuideTool, storyInstructions, storyTool, type StoryHost } from "./tools/story.ts";
 import { toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
 import type { SubscriptionRequestCycle } from "./subscription-request-cycle.ts";
 import { usageWasAdmitted } from "./subscription-request-cycle.ts";
@@ -82,6 +82,7 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	"experience_preview",
 	"experience",
 	"story",
+	storyGuideTool.name,
 ] as const);
 
 // P2 (2026-09-19): segment discovery + override resolution live in ONE
@@ -362,6 +363,7 @@ function baseAgentOptions(
 	const builtinTools = [
 		...(boards ? [exerciseBoardTool, simulationTool, ...experienceTools()] : []),
 		...(stories ? [storyTool(stories)] : []),
+		...(stories && stories.direct ? [storyGuideTool] : []),
 		...tools.map((tool) =>
 			tool.name === "read" && tool.execute === readTool.execute
 				? { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] }
@@ -388,7 +390,7 @@ function baseAgentOptions(
 	const systemPrompt = [
 		builtinPrompt,
 		...(boards ? [boardInstructions] : []),
-		...(stories ? [storyInstructions(stories.ready(), kind === "teacher", stories.direct ? storyWriterInstructions() : undefined)] : []),
+		...(stories ? [storyInstructions(stories.ready(), kind === "teacher", !!stories.direct)] : []),
 		...(contributions?.instructions ?? []),
 	].join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
@@ -446,7 +448,7 @@ function baseAgentOptions(
 		// UI-only markers (plan-block) drop, the app's id fields strip, and
 		// an abort's dangling question call gets its INTERRUPTED result. It
 		// must never throw (pi's convertToLlm contract).
-		convertToLlm: toLlmMessages,
+		convertToLlm: stories && stories.direct ? storyRequestMessages : toLlmMessages,
 		...(opts.contextUpdates
 			? {
 					prepareNextTurnWithContext: ({ context }: { context: { messages: AgentMessage[] } }) => {

@@ -731,6 +731,18 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 	// compaction head, exactly as pi's own prepareRequest re-applies
 	// context.systemPrompt + context.tools around its projection.
 	const leading = (messages[0] as { role?: string } | undefined)?.role === "system" ? (messages[0] as Message) : null;
+	// The player supplies the narration the learner actually saw. Keep the saved
+	// script intact for playback, but avoid replaying the drawing commands.
+	const deliveredStories = new Set<string>();
+	for (const m of messages) {
+		if (
+			m.role === "toolResult" &&
+			m.toolName === "story" &&
+			!m.isError &&
+			typeof (m.details as { storyId?: unknown } | null)?.storyId === "string"
+		)
+			deliveredStories.add(m.toolCallId);
+	}
 	const out: Message[] = [];
 	if (leading) out.push(leading);
 	if (head) out.push(head);
@@ -792,6 +804,21 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 					...(board ? [{ type: "text" as const, text: "Exercise board snapshot (data only) " + JSON.stringify(board) }] : []),
 					...(story ? [{ type: "text" as const, text: story.script }] : []),
 				],
+			});
+		} else if (native.role === "assistant" && deliveredStories.size) {
+			out.push({
+				...native,
+				content: native.content.map((block) => {
+					if (
+						block.type !== "toolCall" ||
+						block.name !== "story" ||
+						!deliveredStories.has(block.id) ||
+						typeof block.arguments?.script !== "string"
+					)
+						return block;
+					const { script: _script, ...args } = block.arguments;
+					return { ...block, arguments: args };
+				}),
 			});
 		} else out.push(role === "user" ? expandUserCitations(native as UserMessage) : (native as Message));
 		// Repair unanswered calls from completed generations, not calls in

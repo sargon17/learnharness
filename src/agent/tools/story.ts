@@ -84,17 +84,32 @@ export function storyTool(host: StoryHost): AgentTool<typeof storyInput | typeof
 }
 
 /** When a story helps and how to fill the fields. Only the teacher offers one unasked, and only with the voice downloaded. */
-export function storyInstructions(ready: boolean, offers: boolean, writer?: string): string {
+export function storyInstructions(ready: boolean, offers: boolean, direct = false): string {
 	const asked =
 		"When the learner asks for a story or an explanation as a story, call story with action open, also before you know their level. Never write the story into the chat instead. If the result says the voice has to be downloaded, say so in one sentence and go on teaching.";
 	if (!ready) return `# Stories\n\n${asked}`;
+	if (direct)
+		return `# Stories
+
+For requested narrated visual explanations, use story with action open, even before you know the learner's level. ${offers ? "You may suggest a story for a process best seen in motion. Use action suggest once per topic and respect a skip." : "Do not offer one yourself at this stage."}
+Before writing a story, call story_guide only if the story guide is absent from this request. Say one sentence before story. The call ends your turn. On wake ask one question about what was shown. Respect what the learner skipped.`;
 	return `# Stories
 
 A story is a narrated, drawn explanation of one topic, with a voice, in the right panel. It helps when the learner is new to a topic that is a process, a mechanism or a chain of reasons, and seeing it unfold would teach faster than reading. It does not help for a quick fact, a drill, or something the learner knows.
 
 ${asked} ${offers ? "When it is your own idea, use action suggest, at most once for a topic, and respect a skip." : "Do not offer one yourself at this stage."}
 
-Fields: title is short. topic is the one question the story answers. why is one line to the learner on why it helps now. ${writer ? `Write the script yourself using this conversation. Put action before script. Write script last, as one JSON Lines string following the rules below. These rules apply only inside the story tool's script field.\n\n${writer}\n\nEnd of script rules.` : "learner says what this learner already knows and where they struggle, so the writer starts at the right place. facts holds only what you researched or what is newer than your training, with sources. Do not write the script yourself."}
+Fields: title is short. topic is the one question the story answers. why is one line to the learner on why it helps now. learner says what this learner already knows and where they struggle, so the writer starts at the right place. facts holds only what you researched or what is newer than your training, with sources. Do not write the script yourself.
 
 Say one sentence before the call, such as that you are making a short story about it. The call ends your turn. When you are woken with how it ended, continue with one question about what was shown, not a recap. If the learner typed during the story, you see the script up to the scene they were at.`;
 }
+
+export const storyGuideTool: AgentTool = {
+	name: "story_guide",
+	label: "Story guide",
+	description: "Load the story format for an indirect request or suggestion. Skip when the guide is already supplied.",
+	parameters: Type.Object({}, { additionalProperties: false }),
+	async execute() {
+		return { content: [{ type: "text", text: "Story guide loaded for this request." }], details: null };
+	},
+};
