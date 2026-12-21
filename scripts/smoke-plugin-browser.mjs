@@ -696,9 +696,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 				const output = document.querySelector(selector),
 					svg = output?.querySelector('[data-testid="md-mermaid"] svg');
 				const highlighted = [...(output?.querySelectorAll('[data-streamdown="code-block"] code span') ?? [])].some(
-					(span) =>
-						span.textContent.includes("const") &&
-						(span.style.color || span.style.getPropertyValue("--shiki-light") || span.style.getPropertyValue("--shiki-dark")),
+					(span) => span.textContent.includes("const") && (span.style.color || span.style.getPropertyValue("--sdm-c")),
 				);
 				return (
 					output?.querySelectorAll(".katex").length >= 2 &&
@@ -733,7 +731,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 			strong: output.querySelector("strong")?.textContent,
 			emphasis: output.querySelector("em")?.textContent,
 			highlightedTokens: [...output.querySelectorAll('[data-streamdown="code-block"] code span')].filter(
-				(span) => span.style.color || span.style.getPropertyValue("--shiki-light") || span.style.getPropertyValue("--shiki-dark"),
+				(span) => span.style.color || span.style.getPropertyValue("--sdm-c"),
 			).length,
 			builtInCustomFence: [...output.querySelectorAll("pre")].some((pre) =>
 				pre.textContent.includes("Static registered-language fence stays built-in."),
