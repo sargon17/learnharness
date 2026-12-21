@@ -62,19 +62,19 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 			["keyboard", "Keyboard", "keyboard"],
 			["general", "General", "settings"],
 		];
-		assert.ok(document.querySelector('[data-testid="settings-nav"]')!.classList.contains("w-48"), "approved 192px sidebar leaves room for the icon and Community plugins label");
+		assert.ok(document.querySelector('[data-testid="settings-nav"]')!.classList.contains("md:w-48"), "wide layouts use a sidebar");
 		assert.ok(document.querySelector('[data-testid="settings-dialog"]')!.classList.contains("w-[920px]"), "overall dialog width is unchanged");
 		const buttons = [...document.querySelectorAll('[data-testid="settings-nav"] button')];
 		assert.deepEqual(buttons.map(button => button.textContent), expected.map(([, label]) => label));
 		for (const [id, label, iconName] of expected) {
 			const button = document.querySelector(`[data-testid="settings-nav-${id}"]`)!;
 			assert.equal(button.textContent, label);
-			assert.equal(button.getAttribute("aria-current"), String(id === "keys"));
+			assert.equal(button.getAttribute("aria-current"), String(id === "appearance"));
 			const icons = button.querySelectorAll("svg");
 			assert.equal(icons.length, 1);
 			const icon = icons[0]!;
 			assert.ok(icon.classList.contains(`lucide-${iconName}`), `${id}: agreed icon`);
-			assert.ok(icon.classList.contains("size-3.5"));
+			assert.ok(icon.classList.contains("size-4"));
 			assert.ok(icon.classList.contains("shrink-0"));
 			assert.equal(icon.getAttribute("aria-hidden"), "true");
 			assert.equal(icon.getAttribute("focusable"), "false");
@@ -91,8 +91,8 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		for (const id of ["general", "keys", "agent", "appearance", "graph", "keyboard"]) {
 			assert.ok(html.includes(`data-testid="settings-nav-${id}"`), id);
 		}
-		// Providers is the first landing section; internal keys deep links survive.
-		assert.ok(tagOf(html, "settings-nav-keys").includes('aria-current="true"'));
+		// Appearance opens first while Providers retains its place in the navigation.
+		assert.ok(tagOf(html, "settings-nav-appearance").includes('aria-current="true"'));
 		assert.ok(html.indexOf('data-testid="settings-nav-keys"') < html.indexOf('data-testid="settings-nav-general"'));
 		assert.ok(tagOf(html, "settings-nav-keyboard").includes('aria-current="false"'));
 		// Fetches don't run under SSR — the loading state IS the SSR state.
@@ -132,7 +132,7 @@ describe("the shared settings dropdown trigger", () => {
 describe("Providers settings-label typography", () => {
 	it("Language uses the standard sans SettingsRow label without changing its mono trigger", () => {
 		const html = renderToStaticMarkup(<DictationLanguageSetting />);
-		assert.ok(html.includes('<span class="block font-prose text-(length:--lh-prose-size)">Language</span>'));
+		assert.ok(html.includes('<span class="block text-sm font-medium">Language</span>'));
 		assert.ok(tagOf(html, "dictation-language").includes("font-ui text-xs"));
 	});
 

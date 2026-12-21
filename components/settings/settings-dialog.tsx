@@ -111,7 +111,7 @@ export function SettingsDialogProvider({
 	const layerId = useId();
 	const writeOrder = useRef(newWriteOrder());
 	const [show, setShow] = useState(false);
-	const [landOn, setLandOn] = useState<SectionId>("keys");
+	const [landOn, setLandOn] = useState<SectionId>("appearance");
 	const [landOnRow, setLandOnRow] = useState<string | null>(null);
 	const [navigationRequest, setNavigationRequest] = useState(0);
 	const open = useCallback((section?: string, row?: string) => {
@@ -120,7 +120,7 @@ export function SettingsDialogProvider({
 		if (interactions.getLayer(layerId) && interactions.popTo(layerId) !== "closed") return;
 		interactions.invalidateOpening();
 		setNavigationRequest(request => request + 1);
-		setLandOn(section ? section as SectionId : "keys");
+		setLandOn(section ? section as SectionId : "appearance");
 		setLandOnRow(row ?? null);
 		setShow(true);
 	}, [interactions, layerId]);
@@ -170,7 +170,7 @@ function SettingsDialog({
  *  (portals render nothing under renderToStaticMarkup). */
 export function SettingsDialogBody({
 	onClose,
-	initialSection = "keys",
+	initialSection = "appearance",
 	initialRow = null,
 	navigationRequest = 0,
 	renderFrame,
@@ -237,8 +237,11 @@ export function SettingsDialogBody({
 	}, [initialSection, navigationRequest]);
 
 
-	const selected = active;
-	const navSections = SECTIONS;
+	const navRef = useRef<HTMLElement>(null);
+	useEffect(() => {
+		if (contentRef.current) contentRef.current.scrollTop = 0;
+		navRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+	}, [active]);
 
 	// A save may finish after its original dialog closes. Publish its
 	// acknowledged snapshot to whichever Settings instance is mounted now.
@@ -378,12 +381,12 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label="Settings"
 			data-testid="settings-dialog"
-			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
+			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl font-ui border border-border bg-card shadow-xl"
 			onClick={(e) => e.stopPropagation()}
 		>
-			{/* Header — the app's quiet CMU title language. */}
+			{/* Dialog header. */}
 			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
-				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
+				<h2 className="font-ui text-2xl font-semibold tracking-tight">Settings</h2>
 				<Hint
 						// Esc closes through the shared interaction owner.
 						label="Close"
@@ -410,32 +413,29 @@ export function SettingsDialogBody({
 					</Hint>
 			</header>
 
-			<div className="flex min-h-0 flex-1">
-				{/* Left nav — mono labels and theme-inherited decorative icons,
-					    active = bg-accent. */}
+			<div className="flex min-h-0 flex-1 flex-col md:flex-row">
 				<nav
+					ref={navRef}
 					aria-label="Settings sections"
 					data-testid="settings-nav"
-					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2"
+					className="flex shrink-0 gap-1 overflow-x-auto border-b border-border p-2 md:w-48 md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
 				>
-					{navSections.map((s, index) => (
-						<div key={s.id} className="shrink-0">
-							{index === SECTIONS.length && <hr className="my-2 border-border" />}
-							<button
-								type="button"
-								data-testid={`settings-nav-${s.id}`}
-								aria-current={selected === s.id}
-								className={`flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
-									selected === s.id
-										? "bg-accent text-foreground"
-										: "text-muted-foreground hover:bg-accent hover:text-foreground"
-								}`}
-								onClick={() => setActive(s.id)}
-							>
-								{s.icon && <s.icon aria-hidden="true" focusable="false" className="size-3.5 shrink-0" />}
-								<span className="min-w-0">{s.label}</span>
-							</button>
-						</div>
+					{SECTIONS.map(({ id, label, icon: Icon }) => (
+						<button
+							key={id}
+							type="button"
+							data-testid={`settings-nav-${id}`}
+							aria-current={active === id}
+							className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
+								active === id
+									? "bg-accent font-medium text-foreground"
+									: "text-muted-foreground hover:bg-accent hover:text-foreground"
+							}`}
+							onClick={() => setActive(id)}
+						>
+							<Icon aria-hidden="true" focusable="false" className="size-4 shrink-0" />
+							{label}
+						</button>
 					))}
 				</nav>
 
@@ -447,7 +447,7 @@ export function SettingsDialogBody({
 				    nothing may shift when the lock engages. */}
 				<div
 					ref={contentRef}
-					className="min-w-0 flex-1 overflow-y-auto"
+					className="min-h-0 min-w-0 flex-1 overflow-y-auto"
 					data-testid="settings-content"
 				>
 					{error && (
