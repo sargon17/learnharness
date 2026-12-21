@@ -922,3 +922,41 @@ body {
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
 }
+
+/* Reader shares the transcript's scrollport, width and type settings. */
+[data-reader-question] {
+	--dock-max-h: none;
+}
+[data-reader-question] [data-dock-scroll-area] {
+	overflow: visible;
+	padding-inline: 0;
+}
+[data-reader-question] [data-question-options] > div {
+	margin-inline: 0;
+	gap: 0.5rem;
+}
+[data-reader-question] [data-kbdrow] {
+	border-radius: 0.75rem;
+	outline: 1px solid var(--border);
+	outline-offset: -1px;
+	padding-block: 0.75rem;
+}
+[data-reader-question] [data-kbdrow]:is([aria-checked="true"], [aria-pressed="true"]) {
+	outline-color: var(--primary);
+}
+[data-reader-question] [data-kbdrow]:focus-visible {
+	outline: 2px solid var(--ring);
+}
+[data-reader-question] :is([data-testid="thinking-field"], [data-testid="answer-field"], [data-testid="reading-thinking-field"], [data-testid="teach-check-reveal"]) {
+	border-radius: 0.75rem;
+	background: var(--card);
+}
+[data-reader-question] [data-testid="teach-check-reveal"]:hover {
+	background: var(--accent);
+}
+[data-reader-question] form {
+	margin-top: 0.75rem;
+}
+[data-reader-question] .dock-variant {
+	animation: none;
+}

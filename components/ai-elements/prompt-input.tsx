@@ -8,7 +8,8 @@ import { CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { InputGroup, InputGroupButton } from "@/components/ui/input-group";
 
 // Keep the Prompt Input shell mounted when a question replaces the editor.
-export function PromptInput({ children, ref }: Pick<ComponentProps<"div">, "children" | "ref">) {
+export function PromptInput({ children, ref, inline }: Pick<ComponentProps<"div">, "children" | "ref"> & { inline?: boolean }) {
+	if (inline) return <div data-attachment-composer="">{children}</div>;
 	return (
 		<InputGroup ref={ref} data-attachment-composer=""
 			className="lh-composer pointer-events-auto block h-auto overflow-hidden rounded-2xl border-border bg-card shadow-lg dark:bg-card">

@@ -361,6 +361,32 @@ test("browser: settings dialog opens with mod+, and every section renders", asyn
 	await page.waitForSelector('[data-testid="settings-dialog"]', { hidden: true });
 });
 
+test("browser: teaching checks reveal in the lesson and stay open while rereading", async () => {
+	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
+	const end = chat.messages.findIndex(m => m.toolName === "quiz" && m.content.some(c => c.text?.includes("thinkingWhileReading")));
+	assert.ok(end > 0);
+	chat.id = "chat_reader_01234567";
+	chat.messages = chat.messages.slice(0, end);
+	fs.writeFileSync(path.join(home, "data", "chats", chat.id + ".json"), JSON.stringify(chat));
+	await visit("/chat/" + chat.id, "[data-session-messages] + div [data-testid=teach-check-reveal]");
+	assert.equal(await page.$("[data-testid=dock-spacer]"), null);
+	await page.click("[data-testid=reading-thinking-field] [data-file-path-input]");
+	await page.keyboard.type("My first thought");
+	await page.keyboard.press("Enter");
+	const first = '[data-reader-question] [data-kbdrow="0"]';
+	await page.waitForSelector(first, { visible: true });
+	await page.click(first);
+	const editor = "[data-testid=thinking-field] [data-file-path-input]";
+	await page.click(editor);
+	await page.keyboard.type("My reasoning");
+	await page.$eval("[data-session-messages]", el => el.scrollIntoView({ block: "start" }));
+	await page.waitForFunction(() => document.querySelector("[data-reader-question]").getBoundingClientRect().top > innerHeight);
+	assert.equal(await page.$eval(first, el => el.getAttribute("aria-checked")), "true");
+	assert.equal(await page.$eval(editor, el => el.textContent), "My reasoning");
+	assert.equal(await page.$eval("[data-reader-question] [data-dock-scroll-area]", el => getComputedStyle(el).overflowY), "visible");
+	assert.deepEqual(problems, []);
+});
+
 test("browser: question text follows reading size, options have no dividers and answers grow", async () => {
 	// Replay the teaching fixture up to its first multiple-choice prompt.
 	const chat = JSON.parse(fs.readFileSync(path.join(GOLDEN, "chats", CHATS.teach + ".json"), "utf8"));
