@@ -1600,6 +1600,124 @@ export function Chat({
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
+	// Built-in teaching questions travel with the lesson. All other inputs
+	// stay outside the transcript so the composer and practice docks stay put.
+	const reader = kind !== "practice" && !!pending && !pendingPlugin && !unreadablePlugin && !activeProblem;
+	const sessionInput = (
+		<DockOverlay
+			inline={reader}
+			viewReader={inputViewReader}
+			viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
+			pending={pending}
+			onPrepareBuiltin={prepareBuiltin}
+			onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
+			onPrepareThinking={prepareThinking}
+			pendingThinkingInput={pendingThinkingInput}
+			onPreparePluginQuestion={preparePluginQuestion}
+			preparing={submissionRunner.occupied}
+			preparationStatus={<>
+				{preparationError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{preparationError}</p>}
+			</>}
+			pluginQuestion={pendingPlugin}
+			pluginDraft={pendingPlugin ? pluginQuestionDraft(pendingPlugin) : undefined}
+			pluginAvailable={!!pendingPlugin && pluginQuestionAvailability?.questionId === pendingPlugin.questionId && pluginQuestionAvailability.status === "available"}
+			pluginReady={!busy && !compacting && reconciliation === "ready"}
+			onPluginMicAvailable={setPluginMicAvailable}
+			onPluginSend={send}
+			onPluginDismiss={() => pendingPlugin ? dismissPluginQuestion(pendingPlugin.occurrence, pendingPlugin.questionId) : unreadablePlugin ? dismissPluginQuestion(unreadablePlugin.occurrence, unreadablePlugin.annotation.status === "unreadable" ? unreadablePlugin.annotation.identity?.questionId : undefined) : Promise.resolve()}
+			unreadablePlugin={!!unreadablePlugin}
+			unavailableOccurrence={unreadablePlugin?.occurrence}
+			reconciliation={reconciliation}
+			onRetrySync={() => { void reconcile(); }}
+			initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
+			onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
+			workingRef={workingRef}
+			practice={activeProblem}
+			pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
+				snapshot: activeProblem.pluginProblem, occurrence: activeProblemOccurrence, chatId, draft: pluginProblemDraft(activeProblem.pluginProblem),
+				available: pluginProblemAvailability?.problemId === activeProblem.pluginProblem.problemId && pluginProblemAvailability.status === "available",
+				ready: !busy && !compacting && reconciliation === "ready", reconciliation: activeProblemOf(canonicalMessages)?.pluginProblem?.problemId === activeProblem.pluginProblem.problemId ? reconciliation : "syncing",
+				prepareSubmission: preparePluginProblem, send, preparing: submissionRunner.occupied, compactionRunning: compacting, onEscape: dictation.cancel,
+			} : undefined}
+			compactionRunning={compacting}
+			onSubmitThinking={submitThinking}
+			chatId={chatId}
+			onModelChange={recordSelectedModel}
+			plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
+			onOpenPlan={() => setPlanOpen(true)}
+			requiresReveal={requiresReveal}
+			readingThinking={readingThinkingSeed.value}
+			readingThinkingRevision={readingThinkingSeed.revision}
+			onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
+			turns={turns}
+			contextTokens={contextTokens}
+			cliContextWindow={cliContextWindowOf(nativeMessages)}
+			pricing={pricing}
+			onReserve={setDockReserve}
+			dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
+			dictationCancel={dictation.cancel}
+			queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
+			setupCta={
+				!zeroKeys && !configured && (
+					<div className="pointer-events-auto mb-2 flex justify-center">
+						<button
+							type="button"
+							data-testid="setup-cta"
+							onClick={() => setSetupOpen(true)}
+							className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
+						>
+							Set up your models
+						</button>
+					</div>
+				)
+			}
+			composer={
+				<ChatSessionComposer
+					// Stop aborts ANY in-flight turn (stream-reattach wave): the
+					// square renders while a reattached/wake turn runs too — the
+					// abort channel kills it server-side; stop() alone would
+					// only detach our view.
+					busy={busy}
+					value={textRef.current}
+					pendingInput={pendingTextInput}
+					revision={composerDraftRevision}
+					onChange={recordComposerText}
+					inputRef={composerInputRef}
+					onSend={onSend}
+					onStop={abortInFlightTurn}
+					sendAllowed={sendAllowed}
+					dictationActive={dictation.active}
+					onEscape={dictation.active ? dictation.cancel : undefined}
+					// The pause affordance (owner round 16): the placeholder
+					// IS the hint — empty state, exactly where Enter-on-empty
+					// applies.
+					nextProblem={nextReady}
+					onNext={sendNext}
+					placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
+		/>
+			}
+			onSubmitAnswer={(output) => {
+				if (!pending) return;
+				// THE ANSWER IS THE QUESTION CALL'S TOOL RESULT (fork 1, owner
+				// 2026-09-26): one input event, one turn — the hook appends
+				// the optimistic graded result (the AnsweredCard shows at
+				// once) and the server's write-ahead persists it before the
+				// turn; the teacher's reaction streams below it. Dismissals
+				// ride the same callback (QuestionAnswerData.dismissed). The
+				// reading-thinking draft rides along (owner 2026-10-03) — the
+				// check answer is its only carrier.
+				saveQuestionDraft(pending.key, { readingThinking: readingThinkingRef.current });
+				const reading = readingThinkingRef.current.trim() || undefined;
+				// The pending-id effect clears this only when the question
+				// actually leaves. An offline preflight keeps the draft visible.
+				const send = () => submitAnswer(pending.tool, pending.toolCallId, reading ? { ...output, readingThinking: reading } : output, pending.key);
+				// Never wait for the helper. The server atomically appends new
+				// raw side updates with this main answer.
+				send();
+			}}
+		/>
+	);
+
 	return (
 		<ChatActionsContext.Provider
 			value={{
@@ -1707,7 +1825,7 @@ export function Chat({
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0">
-						<div data-session-find-root="" data-session-messages="" className={`${COLUMN} flex flex-1 flex-col gap-12 pt-4`}>
+						<div data-session-find-root="" data-session-messages="" className={cn(COLUMN, "flex flex-col gap-12 pt-4", !reader && "flex-1")}>
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
@@ -1968,130 +2086,9 @@ export function Chat({
 							)}
 						</div>
 
-						{/* The dock's reserved tail (DockOverlay reports its height):
-						    keeps at-rest transcript content scrolling fully clear of
-						    the overlay — the flow-space replacement for the old
-						    sticky dock. Zero only pre-measurement (the first layout
-						    effect reports before paint). */}
-						<div aria-hidden data-testid="dock-spacer" style={{ height: dockReserve }} />
-				</ConversationContent>
-				{/* The dock: an overlay sibling of the scroller (the
-				    use-stick-to-bottom pattern). The scroll-down button lives
-				    INSIDE the overlay now (owner refinement round, 2026-09-24):
-				    anchored to the dock block's top edge, so it rides every
-				    height morph (typing, a question growing the band, the
-				    fold) and NEVER overlaps the composer. */}
-				<DockOverlay
-					viewReader={inputViewReader}
-					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
-					pending={pending}
-					onPrepareBuiltin={prepareBuiltin}
-					onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
-					onPrepareThinking={prepareThinking}
-					pendingThinkingInput={pendingThinkingInput}
-					onPreparePluginQuestion={preparePluginQuestion}
-					preparing={submissionRunner.occupied}
-					preparationStatus={<>
-						{preparationError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{preparationError}</p>}
-					</>}
-					pluginQuestion={pendingPlugin}
-					pluginDraft={pendingPlugin ? pluginQuestionDraft(pendingPlugin) : undefined}
-					pluginAvailable={!!pendingPlugin && pluginQuestionAvailability?.questionId === pendingPlugin.questionId && pluginQuestionAvailability.status === "available"}
-					pluginReady={!busy && !compacting && reconciliation === "ready"}
-					onPluginMicAvailable={setPluginMicAvailable}
-					onPluginSend={send}
-					onPluginDismiss={() => pendingPlugin ? dismissPluginQuestion(pendingPlugin.occurrence, pendingPlugin.questionId) : unreadablePlugin ? dismissPluginQuestion(unreadablePlugin.occurrence, unreadablePlugin.annotation.status === "unreadable" ? unreadablePlugin.annotation.identity?.questionId : undefined) : Promise.resolve()}
-					unreadablePlugin={!!unreadablePlugin}
-					unavailableOccurrence={unreadablePlugin?.occurrence}
-					reconciliation={reconciliation}
-					onRetrySync={() => { void reconcile(); }}
-					initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
-					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
-					workingRef={workingRef}
-					practice={activeProblem}
-					pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
-						snapshot: activeProblem.pluginProblem, occurrence: activeProblemOccurrence, chatId, draft: pluginProblemDraft(activeProblem.pluginProblem),
-						available: pluginProblemAvailability?.problemId === activeProblem.pluginProblem.problemId && pluginProblemAvailability.status === "available",
-						ready: !busy && !compacting && reconciliation === "ready", reconciliation: activeProblemOf(canonicalMessages)?.pluginProblem?.problemId === activeProblem.pluginProblem.problemId ? reconciliation : "syncing",
-						prepareSubmission: preparePluginProblem, send, preparing: submissionRunner.occupied, compactionRunning: compacting, onEscape: dictation.cancel,
-					} : undefined}
-					compactionRunning={compacting}
-					onSubmitThinking={submitThinking}
-					chatId={chatId}
-					onModelChange={recordSelectedModel}
-					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
-					onOpenPlan={() => setPlanOpen(true)}
-					requiresReveal={requiresReveal}
-					readingThinking={readingThinkingSeed.value}
-					readingThinkingRevision={readingThinkingSeed.revision}
-					onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
-					turns={turns}
-					contextTokens={contextTokens}
-					cliContextWindow={cliContextWindowOf(nativeMessages)}
-					pricing={pricing}
-					onReserve={setDockReserve}
-					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
-					dictationCancel={dictation.cancel}
-					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
-					setupCta={
-						!zeroKeys && !configured && (
-							<div className="pointer-events-auto mb-2 flex justify-center">
-								<button
-									type="button"
-									data-testid="setup-cta"
-									onClick={() => setSetupOpen(true)}
-									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
-								>
-									Set up your models
-								</button>
-							</div>
-						)
-					}
-					composer={
-						<ChatSessionComposer
-							// Stop aborts ANY in-flight turn (stream-reattach wave): the
-							// square renders while a reattached/wake turn runs too — the
-							// abort channel kills it server-side; stop() alone would
-							// only detach our view.
-							busy={busy}
-							value={textRef.current}
-							pendingInput={pendingTextInput}
-							revision={composerDraftRevision}
-							onChange={recordComposerText}
-							inputRef={composerInputRef}
-							onSend={onSend}
-							onStop={abortInFlightTurn}
-							sendAllowed={sendAllowed}
-							dictationActive={dictation.active}
-							onEscape={dictation.active ? dictation.cancel : undefined}
-							// The pause affordance (owner round 16): the placeholder
-							// IS the hint — empty state, exactly where Enter-on-empty
-							// applies.
-							nextProblem={nextReady}
-							onNext={sendNext}
-							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
-						/>
-					}
-					onSubmitAnswer={(output) => {
-						if (!pending) return;
-						// THE ANSWER IS THE QUESTION CALL'S TOOL RESULT (fork 1, owner
-						// 2026-09-26): one input event, one turn — the hook appends
-						// the optimistic graded result (the AnsweredCard shows at
-						// once) and the server's write-ahead persists it before the
-						// turn; the teacher's reaction streams below it. Dismissals
-						// ride the same callback (QuestionAnswerData.dismissed). The
-						// reading-thinking draft rides along (owner 2026-10-03) — the
-						// check answer is its only carrier.
-						saveQuestionDraft(pending.key, { readingThinking: readingThinkingRef.current });
-						const reading = readingThinkingRef.current.trim() || undefined;
-						// The pending-id effect clears this only when the question
-						// actually leaves. An offline preflight keeps the draft visible.
-						const send = () => submitAnswer(pending.tool, pending.toolCallId, reading ? { ...output, readingThinking: reading } : output, pending.key);
-						// Never wait for the helper. The server atomically appends new
-						// raw side updates with this main answer.
-						send();
-					}}
-				/>
+						{reader ? sessionInput : <div aria-hidden data-testid="dock-spacer" style={{ height: dockReserve }} />}
+					</ConversationContent>
+					{reader ? <ConversationScrollButton /> : sessionInput}
 				</Conversation>
 				{sideThread.state?.mode === "panel" && (
 					<SideThreadPanel>
@@ -2321,6 +2318,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 
 /** Host-only composition/test seam; never part of the plugin SDK. */
 export function DockOverlay({
+	inline = false,
 	viewReader, viewTargets, unavailableOccurrence,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
@@ -2351,6 +2349,7 @@ export function DockOverlay({
 	setupCta,
 	queuedSteers,
 }: {
+	inline?: boolean;
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
 	unavailableOccurrence?: import("@/src/core").PluginSubmissionOccurrence;
@@ -2425,7 +2424,7 @@ export function DockOverlay({
 	setupCta?: React.ReactNode;
 }) {
 	const controller = useOptionalInteractionLayers();
-	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+	const { isAtBottom, scrollToBottom, scrollRef, stopScroll } = useStickToBottomContext();
 	// Render-fresh bottom state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
@@ -2474,7 +2473,7 @@ export function DockOverlay({
 		} else if (pendingId) {
 			// Probe arrival (flicker round): open iff following at the bottom.
 			// Painted in THIS render — no stale-open frame, no after-paint flip.
-			setExpanded(probeArrivalExpanded(atBottomRef.current));
+			setExpanded(inline || probeArrivalExpanded(atBottomRef.current));
 		}
 	}
 
@@ -2487,7 +2486,7 @@ export function DockOverlay({
 	// frame-by-frame 2026-09-26, d peaked ~405px). On session mount the dock
 	// starts in its initial state — no scroll, no morph.
 	useEffect(() => {
-		if (!pendingId || pendingId === initialPendingRef.current) return;
+		if (inline || !pendingId || pendingId === initialPendingRef.current) return;
 		if (!requiresReveal && atBottomRef.current) void suppressFoldDuringReveal();
 		// fire only when a NEW question lands
 	}, [pendingId]);
@@ -2502,7 +2501,7 @@ export function DockOverlay({
 	// states): a pending question OR an active practice problem — either
 	// replaces the composer and owns the band.
 	const pendingRef = useRef(ownsDock);
-	pendingRef.current = ownsDock;
+	pendingRef.current = ownsDock && !inline;
 	const requiresRevealRef = useRef(requiresReveal);
 	requiresRevealRef.current = requiresReveal;
 	const revealedRef = useRef(revealed);
@@ -2590,7 +2589,7 @@ export function DockOverlay({
 	// practice and the composer keep the default 46rem. The request carries
 	// only geometry/font inputs — never typing state (#674).
 	const { appearance } = useAppearance();
-	const adaptive = appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
+	const adaptive = !inline && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	// Full: the card's shell may line up with the transcript's text column
 	// (dockContainerMax: block - 1rem); a set width caps it there.
 	const containerMax = dockContainerMax(blockW, rem, appearance.transcriptMaxWidth);
@@ -2607,7 +2606,7 @@ export function DockOverlay({
 	const adaptedW = adaptive && expanded && !revealPending && questionLayout && questionLayout.width + geometry.chrome > DOCK_W
 		? questionLayout.width + geometry.chrome
 		: null;
-	const dockW = Math.min(adaptedW ?? DOCK_W, blockW || Infinity);
+	const dockW = inline ? Math.min(containerMax + rem, blockW) : Math.min(adaptedW ?? DOCK_W, blockW || Infinity);
 	const flankW = Math.round(blockW / 2 - dockW / 2 - 2 * MARGIN_GAP);
 	const dockRef = useRef<HTMLDivElement>(null);
 	const widthMorphRef = useRef<ReturnType<typeof createDockWidthMorph> | null>(null);
@@ -2651,7 +2650,7 @@ export function DockOverlay({
 		scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef,
 		// The two-column row replaces the question scroll area as the
 		// height-variable region: reconnect the observers when it swaps.
-		expanded, enabled: ownsDock, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: setSbInset, onHeight: offerSettled,
+		expanded, enabled: ownsDock && !inline, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: setSbInset, onHeight: offerSettled,
 		onLayout: retargetOpening,
 	});
 
@@ -2686,13 +2685,14 @@ export function DockOverlay({
 	// own edge chaining; only when nothing under the cursor can take the
 	// delta do we forward it to the transcript.
 	useEffect(() => {
+		if (inline) return;
 		const root = blockRef.current;
 		const el = scrollRef.current;
 		if (!root || !el) return;
 		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el);
 		root.addEventListener("wheel", onWheel, { passive: false });
 		return () => root.removeEventListener("wheel", onWheel);
-	}, [scrollRef]);
+	}, [scrollRef, inline]);
 
 	// Explicit expand (bar click): the smooth scroll to the bottom takes
 	// hundreds of ms, during which the position is still legitimately inside
@@ -2719,7 +2719,18 @@ export function DockOverlay({
 	const expandAndReveal = () => {
 		setRevealed(true); // the teach-check invitation was accepted (W5)
 		setExpanded(true);
-		void suppressFoldDuringReveal();
+		if (inline) {
+			// Keep the start of a long question visible instead of following
+			// the growing transcript all the way to its submit button.
+			stopScroll();
+			requestAnimationFrame(() => {
+				const question = contentRef.current;
+				const column = scrollRef.current;
+				if (question && column) question.scrollIntoView({
+					block: question.offsetHeight > column.clientHeight ? "start" : "nearest",
+				});
+			});
+		} else void suppressFoldDuringReveal();
 	};
 	const expandAndRevealRef = useRef(expandAndReveal);
 	expandAndRevealRef.current = expandAndReveal;
@@ -2807,13 +2818,13 @@ export function DockOverlay({
 	// on the toggle — no remount, so the question form's state survives.
 	const prevExpandedForFadeRef = useRef(expanded);
 	useIsoLayoutEffect(() => {
-		if (prevExpandedForFadeRef.current === expanded) return;
+		if (inline || prevExpandedForFadeRef.current === expanded) return;
 		prevExpandedForFadeRef.current = expanded;
 		contentRef.current?.animate(
 			[{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" }],
 			{ duration: 160, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
 		);
-	}, [expanded]);
+	}, [expanded, inline]);
 	// The height-morph key (components/dock-state-key.ts): the expanded
 	// term (the fold) belongs to EVERY docked variant — question AND
 	// practice (owner fix, 2026-10-06). Typing growth keeps the key and
@@ -2834,10 +2845,10 @@ export function DockOverlay({
 	});
 
 	return (
-		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
-			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
+		<div className={inline ? "mt-6" : "pointer-events-none absolute inset-x-0 bottom-0"} style={inline ? undefined : { right: sbInset }}>
+			{!inline && <div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />}
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+				<div ref={inline ? undefined : dockRef} data-reader-question={inline || undefined} data-dock-width={adaptedW ?? undefined} className={inline ? COLUMN : DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
@@ -2870,14 +2881,14 @@ export function DockOverlay({
 							claim={revealPending}
 						/>
 					)}
-					<PromptInput ref={shellRef}>
+					<PromptInput ref={inline ? undefined : shellRef} inline={inline}>
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
 						<div
 							ref={contentRef}
 							key={mode}
-							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
+							className={cn("flow-root", inline ? "scroll-mt-16" : mode !== initialModeRef.current && "dock-variant")}
 						>
 							{pluginQuestion && pluginDraft ? (
 								<PluginQuestionDock viewReader={customViewReader} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
@@ -2957,7 +2968,7 @@ export function DockOverlay({
 					    overlay is none by default. The isAtBottom/scrollToBottom
 					    context still reaches it — DockOverlay is a Conversation
 					    child. */}
-					<ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />
+					{!inline && <ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />}
 				</div>
 				{/* The plan marginalia (owner, plan-placement round): the bare
 				    diagram in the band's right flank — boundaless, meet-fitted, part
